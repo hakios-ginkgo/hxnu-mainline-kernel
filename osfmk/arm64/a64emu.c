@@ -59,10 +59,10 @@
 #include "a64emu.h"
 
 enum {
-	EMU_RET, EMU_BR, EMU_BLR, EMU_PAC, EMU_PACGA, EMU_LDRA, EMU_RCPC2, EMU_FJCVTZS, EMU_SB, EMU_KINDS
+	EMU_RET, EMU_BR, EMU_BLR, EMU_PAC, EMU_PACGA, EMU_LDRA, EMU_RCPC2, EMU_FJCVTZS, EMU_SB, EMU_LSE, EMU_KINDS
 };
 static const char *const emu_names[EMU_KINDS] = {
-	"RETAA/RETAB", "BRAA*", "BLRAA*", "PAC/AUT", "PACGA", "LDRAA/LDRAB", "LDAPUR/STLUR", "FJCVTZS", "SB"
+	"RETAA/RETAB", "BRAA*", "BLRAA*", "PAC/AUT", "PACGA", "LDRAA/LDRAB", "LDAPUR/STLUR", "FJCVTZS", "SB", "LSE"
 };
 static uint64_t emu_count[EMU_KINDS];
 
@@ -266,6 +266,104 @@ emulate(arm_context_t *context, uint32_t instr, unsigned *kind)
 		set_saved_state_pc(ss, pc + 4);
 		return true;
 	}
+	if ((instr & 0x3ffffc00U) == 0x38bfc000U) {                     /* LDAPR/LDAPRB/LDAPRH (ARMv8.3 RCPC) */
+		unsigned size = 1U << (instr >> 30);
+		unsigned rn = (instr >> 5) & 31, rt = instr & 31;
+		uint64_t val = 0;
+		if (user_load((user_addr_t)xreg(ss, rn, true), &val, size) != 0) {
+			return false;
+		}
+		__builtin_arm_dmb(DMB_ISHLD);
+		set_xreg(ss, rt, val, false);
+		*kind = EMU_RCPC2;
+		set_saved_state_pc(ss, pc + 4);
+		return true;
+	}
+	/* ARMv8.1 LSE atomics (for ARMv8.0 CPUs such as Kryo 260) */
+	if ((instr & 0xbfa07c00U) == 0x08207c00U) {                     /* CASP/CASPA/CASPL/CASPAL */
+		bool is64 = (instr >> 30) & 1;
+		unsigned rs = (instr >> 16) & 31, rn = (instr >> 5) & 31, rt = instr & 31;
+		user_addr_t addr = (user_addr_t)xreg(ss, rn, true);
+		unsigned esize = is64 ? 8 : 4;
+		uint64_t cur0 = 0, cur1 = 0;
+		uint64_t cmp0 = xreg(ss, rs, false), cmp1 = xreg(ss, (rs + 1) & 31, false);
+		uint64_t new0 = xreg(ss, rt, false), new1 = xreg(ss, (rt + 1) & 31, false);
+		if (!is64) {
+			cmp0 &= 0xffffffffU; cmp1 &= 0xffffffffU;
+			new0 &= 0xffffffffU; new1 &= 0xffffffffU;
+		}
+		if (user_load(addr, &cur0, esize) != 0 || user_load(addr + esize, &cur1, esize) != 0) {
+			return false;
+		}
+		if (cur0 == cmp0 && cur1 == cmp1) {
+			if (user_store(addr, new0, esize) != 0 || user_store(addr + esize, new1, esize) != 0) {
+				return false;
+			}
+		}
+		set_xreg(ss, rs, cur0, false);
+		set_xreg(ss, (rs + 1) & 31, cur1, false);
+		__builtin_arm_dmb(DMB_ISH);
+		*kind = EMU_LSE;
+		set_saved_state_pc(ss, pc + 4);
+		return true;
+	}
+	if ((instr & 0x3fa07c00U) == 0x08a07c00U) {                     /* CAS/CASA/CASL/CASAL */
+		unsigned size = 1U << (instr >> 30);
+		unsigned rs = (instr >> 16) & 31, rn = (instr >> 5) & 31, rt = instr & 31;
+		user_addr_t addr = (user_addr_t)xreg(ss, rn, true);
+		uint64_t mask = (size == 8) ? ~0ULL : ((1ULL << (size * 8)) - 1);
+		uint64_t cur = 0, cmp = xreg(ss, rs, false) & mask, nw = xreg(ss, rt, false) & mask;
+		if (user_load(addr, &cur, size) != 0) {
+			return false;
+		}
+		if ((cur & mask) == cmp && user_store(addr, nw, size) != 0) {
+			return false;
+		}
+		set_xreg(ss, rs, cur & mask, false);
+		__builtin_arm_dmb(DMB_ISH);
+		*kind = EMU_LSE;
+		set_saved_state_pc(ss, pc + 4);
+		return true;
+	}
+	if ((instr & 0x3f20fc00U) == 0x38208000U || (instr & 0x3f208c00U) == 0x38200000U) { /* SWP / LD* / ST* */
+		bool is_swp = (instr & 0x3f20fc00U) == 0x38208000U;
+		unsigned size = 1U << (instr >> 30);
+		unsigned opc = (instr >> 12) & 7;
+		unsigned rs = (instr >> 16) & 31, rn = (instr >> 5) & 31, rt = instr & 31;
+		user_addr_t addr = (user_addr_t)xreg(ss, rn, true);
+		uint64_t mask = (size == 8) ? ~0ULL : ((1ULL << (size * 8)) - 1);
+		uint64_t cur = 0, arg = xreg(ss, rs, false) & mask, nw = 0;
+		if (user_load(addr, &cur, size) != 0) {
+			return false;
+		}
+		cur &= mask;
+		if (is_swp) {
+			nw = arg;
+		} else {
+			unsigned bits = size * 8;
+			uint64_t sign = 1ULL << (bits - 1);
+			int64_t sc = (int64_t)((cur ^ sign) - sign);
+			int64_t sa = (int64_t)((arg ^ sign) - sign);
+			switch (opc) {
+			case 0: nw = (cur + arg) & mask; break;                 /* LDADD */
+			case 1: nw = (cur & ~arg) & mask; break;                /* LDCLR */
+			case 2: nw = (cur ^ arg) & mask; break;                 /* LDEOR */
+			case 3: nw = (cur | arg) & mask; break;                 /* LDSET */
+			case 4: nw = (sc > sa ? cur : arg); break;              /* LDSMAX */
+			case 5: nw = (sc < sa ? cur : arg); break;              /* LDSMIN */
+			case 6: nw = (cur > arg ? cur : arg); break;            /* LDUMAX */
+			case 7: nw = (cur < arg ? cur : arg); break;            /* LDUMIN */
+			}
+		}
+		if (user_store(addr, nw, size) != 0) {
+			return false;
+		}
+		set_xreg(ss, rt, cur, false);
+		__builtin_arm_dmb(DMB_ISH);
+		*kind = EMU_LSE;
+		set_saved_state_pc(ss, pc + 4);
+		return true;
+	}
 	return false;
 }
 
@@ -386,7 +484,10 @@ darwin_a64emu(arm_context_t *context)
 		return false;
 	}
 	pc = get_saved_state_pc(ss);
-	if (darwin_a64emu_fetch(pc, &instr) != 0 || !emulate(context, instr, &kind)) {
+	if (darwin_a64emu_fetch(pc, &instr) != 0) {
+		return false;
+	}
+	if (!emulate(context, instr, &kind)) {
 		return false;
 	}
 	jit_patch(pc, instr, kind);
