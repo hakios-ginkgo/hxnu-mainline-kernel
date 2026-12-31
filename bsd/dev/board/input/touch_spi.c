@@ -729,8 +729,8 @@ darwin_touch_spi_init(void)
 		return;
 	}
 	looking_only = enabled == -1;
-	if (darwin_board()->pins.tlmm == 0 || darwin_board()->clocks.gcc == 0 || darwin_board()->rpmh.cmd_db == 0) {
-		printf("touch: disabled: the SoC file does not say where the pins, the clock controller and RPMh are (pins { }, clocks { }, rpmh { })\n");
+	if (darwin_board()->pins.tlmm == 0 || darwin_board()->clocks.gcc == 0) {
+		printf("touch: disabled: the SoC file does not say where the pins and the clock controller are (pins { }, clocks { })\n");
 		return;
 	}
 	if (WIRED->serial_engine == 0 || WIRED->data_in < 0 || WIRED->data_out < 0 || WIRED->clock < 0 ||
