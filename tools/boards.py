@@ -200,7 +200,7 @@ FEATURE_NEEDS = {'bluetooth-wcn-uart': ('pins', 'clocks', 'rpmh', 'spmi'), 'virt
                  # the part drivers that drive the SoC's pins, switch a bus's clocks on in the GCC, ask RPMh
                  # for a part's supply, and give a device its addresses in the SMMU
                  'touch-goodix': ('pins', 'clocks', 'rpmh'), 'touch-ft3658u': ('pins', 'clocks', 'rpmh'),
-                 'touch-spi': ('pins', 'clocks', 'rpmh'),
+                 'touch-spi': ('pins', 'clocks'),
                  'touch-synaptics': ('pins', 'clocks', 'rpmh'),
                  'touch-ft5x06': ('pins',),      # (and rpmh, if its touch_i2c names a supply: feature_needs())
                  'speaker-aw88261': ('pins', 'clocks', 'rpmh', 'smmu'), 'haptic-aw86927': ('pins',),
@@ -365,6 +365,9 @@ def feature_needs(feature, board, soc):
     touch = board.get('touch')
     if isinstance(touch, dict) and any(key not in touch for key in TOUCH_NEEDS.get(feature, ())):
         needs.append(' and '.join(key for key in TOUCH_NEEDS[feature] if key not in touch) + ' in [touch] of the board file')
+    if feature == 'touch-spi' and isinstance(touch, dict) and \
+            ('io_supply' in touch or 'analog_supply' in touch) and 'rpmh' not in soc:
+        needs.append(f'[rpmh] in {soc_file} (its [touch] names a supply, which is asked of RPMh)')
     wired = board.get('touch_i2c')
     if feature == 'touch-ft5x06' and isinstance(wired, dict) and ('io_supply' in wired or 'analog_supply' in wired) and \
             'rpmh' not in soc:

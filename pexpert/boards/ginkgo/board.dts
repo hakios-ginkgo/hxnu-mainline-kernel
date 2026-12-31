@@ -9,7 +9,7 @@
 
 	// Nothing yet: a feature is listed once its driver has been seen to work on this board
 	// (doc/porting/porting.md goes through them in the order to try).
-	features = "cpufreq-epss", "buttons-pmic";
+	features = "cpufreq-epss", "buttons-pmic", "touch-spi";
 
 	backlight {
 		type = "soft";
@@ -25,6 +25,20 @@
 	rtc {
 		peripheral = <0x060>;
 		name = "the PM6125's RTC";
+	};
+
+	// Dual-variant touch on QUP0 SE2 SPI: FocalTech FT8719 (Huaxing) first, with automatic fallback
+	// to touch-spi (Novatek NT36672A) via darwin_touch_absent(). No RPMh supplies (left on by UEFI).
+	touch {
+		serial-engine = <0x04a88000>;
+		clocks = <0x1f004 0x1f008 0x1f3a4>;
+		vote-register = <0x7900c>;
+		votes = <9 8 6 7 12>;
+		bus-pins = <6 7 8 9>;
+		interrupt = <88>;
+		reset = <87>;
+		coordinates = <1080 2340>;
+		novatek-registers = <0x0003f0fe 0x0003f310>;
 	};
 
 	uefi {

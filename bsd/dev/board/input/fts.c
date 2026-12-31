@@ -128,7 +128,8 @@ fts_probe(void)
 {
     uint8_t high = 0, low = 0, revision = 0, mode = 0xff;
     for (unsigned attempt = 0; attempt < 10 && !__atomic_load_n(&leaving, __ATOMIC_SEQ_CST); attempt++) {
-        if (fts_read(0xa3, &high, 1) && fts_read(0x9f, &low, 1) && high == 0x56 && low == 0x52) {
+        if (fts_read(0xa3, &high, 1) && fts_read(0x9f, &low, 1) &&
+            ((high == 0x56 && low == 0x52) || (high == 0x87 && low == 0x19))) {
             if (!fts_read(0x00, &mode, 1)) {
                 /* (one read that failed is not the chip's mode: asked again as the ID was) */
                 touch_sleep_ms(100);
@@ -139,14 +140,14 @@ fts_probe(void)
                 return false;
             }
             if (fts_read(0xa6, &revision, 1)) {
-                printf("fts: FT3658U ID 0x%02x%02x, firmware %#x, SPI mode 0, %u Hz requested\n",
-                    high, low, revision, spi_hz);
+                printf("fts: %s ID 0x%02x%02x, firmware %#x, SPI mode 0, %u Hz requested\n",
+                    (high == 0x87 && low == 0x19) ? "FT8719" : "FT3658U", high, low, revision, spi_hz);
             }
             return true;
         }
         touch_sleep_ms(100);
     }
-    printf("fts: no application ID 0x5652 (last 0x%02x%02x); no firmware is flashed\n", high, low);
+    printf("fts: no application ID 0x5652/0x8719 (last 0x%02x%02x); no firmware is flashed\n", high, low);
     return false;
 }
 

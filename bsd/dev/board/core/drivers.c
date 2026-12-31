@@ -90,7 +90,7 @@ darwin_touch_absent(uint32_t feature)
 	/* (its straps and its analog supply's switch are a board's own: a phone known by its device tree alone may have neither) */
 	bool goodix_wired = board->touch.reset >= 0 && board->touch.io_supply != NULL && board->touch.max_x > 1 &&
 	    board->touch.max_y > 1;
-	bool fts_wired = board->touch.reset >= 0 && board->touch.io_supply != NULL && board->touch.analog_supply != NULL;
+	bool fts_wired = board->touch.reset >= 0;
 
 	tried |= feature;
 	for (unsigned i = 0; i < countof(drivers); i++) {

@@ -59,7 +59,8 @@ not right):
 ## Where packages are kept
 
 This branch has the emulator's package (`pexpert/boards/qemu-virt`), the templates, and one phone's package that
-its maintainer keeps here: `pexpert/boards/redmi-note-10-je` (Xiaomi Redmi Note 10 JE, SM4350). Other phones are
+its maintainer keeps here: `pexpert/boards/redmi-note-10-je` (Xiaomi Redmi Note 10 JE, SM4350) and
+`pexpert/boards/ginkgo` (Xiaomi Redmi Note 8, SM6125). Other phones are
 packages on the repository's
 [`devices` branch](https://github.com/oosexgang/xnu-kernel-qcom/tree/devices): one directory each, with
 nothing of the code. They change at their own pace, and a phone can be added there without touching
