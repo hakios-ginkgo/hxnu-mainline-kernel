@@ -72,6 +72,7 @@
 #define GICR_ICPENDR0           (GICR_SGI_BASE + 0x0280)
 #define GICR_ICACTIVER0         (GICR_SGI_BASE + 0x0380)
 #define GICR_IPRIORITYR(n)      (GICR_SGI_BASE + 0x0400 + (n))
+#define GICR_ICFGR1             (GICR_SGI_BASE + 0x0c04)
 #define GICR_IGRPMODR0          (GICR_SGI_BASE + 0x0d00)
 
 #define GIC_SGI_SIGNAL          0           /* cpu_signal(): another processor wants this one's attention */
@@ -320,6 +321,20 @@ gic_v3_spi_count(uint32_t intid)
 	return 0;
 }
 
+volatile boolean_t gic_vtimer_masked = FALSE;
+
+/* Unmask PPI 27 once the deadline expires when running under latched-pending fallback. */
+void
+gic_v3_vtimer_poll(void)
+{
+	if (gic_vtimer_masked && mach_absolute_time() >= getCpuDatap()->rtcPop) {
+		vm_offset_t gicr = gicr_cpu_base[cpu_number()];
+		if (gicr != 0) {
+			gic_write32(gicr + GICR_ISENABLER0, 1u << GIC_INTID_VTIMER);
+		}
+	}
+}
+
 static void
 gic_irq_handler(__unused void *target, __unused void *refCon, __unused void *nub, __unused int source)
 {
@@ -341,8 +356,23 @@ gic_irq_handler(__unused void *target, __unused void *refCon, __unused void *nub
 
 		if (intid == GIC_INTID_VTIMER) {
 			/* same sequence as the FIQ path in sleh_fiq() */
+			uint64_t cntv_ctl = __builtin_arm_rsr64("CNTV_CTL_EL0");
+			static uint32_t spurious_vtimer = 0;
+
 			getCpuDatap()->cpu_decrementer = -1; /* Large */
 			rtclock_intr(TRUE);
+			if (gic_vtimer_masked) {
+				gic_mask(GIC_INTID_VTIMER);
+			} else if (gicr_cpu_base[cpu] != 0 && (cntv_ctl & 4) == 0) {
+				gic_write32(gicr_cpu_base[cpu] + GICR_ICPENDR0, 1u << GIC_INTID_VTIMER);
+				if (++spurious_vtimer >= 25) {
+					gic_mask(GIC_INTID_VTIMER);
+					gic_vtimer_masked = TRUE;
+					kprintf("gic: masked spurious PPI 27 (using idle-poll fallback)\n");
+				}
+			} else {
+				spurious_vtimer = 0;
+			}
 		} else if (intid == GIC_SGI_SIGNAL) {
 			cpu_signal_handler();
 		} else if (intid == GIC_SGI_STOP) {
@@ -597,7 +627,10 @@ gic_v3_irq_cpu_init(void)
 		mine |= sgis;
 	}
 
-	/* Virtual timer PPI (and those): Group 1 (IRQ), default priority, enabled */
+	/* Virtual timer PPI (and those): Group 1 (IRQ), level-triggered, no stale pending/active, default priority, enabled */
+	gic_write32(gicr + GICR_ICACTIVER0, mine);
+	gic_write32(gicr + GICR_ICPENDR0, mine);
+	gic_write32(gicr + GICR_ICFGR1, gic_read32(gicr + GICR_ICFGR1) & ~(3u << ((GIC_INTID_VTIMER - 16) * 2)));
 	gic_write32(gicr + GICR_IGROUPR0, gic_read32(gicr + GICR_IGROUPR0) | mine);
 	gic_write32(gicr + GICR_IGRPMODR0, gic_read32(gicr + GICR_IGRPMODR0) & ~mine);
 	*(volatile uint8_t *)(gicr + GICR_IPRIORITYR(GIC_INTID_VTIMER)) = GIC_PRIORITY_DEFAULT;

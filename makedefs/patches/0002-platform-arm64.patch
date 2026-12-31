@@ -1997,7 +1997,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  
  /**
   * On supported hardware, debuggable builds make the HID bits read-only
-@@ -375,6 +377,12 @@ wfe_process_recommendation(void)
+@@ -375,10 +377,24 @@ wfe_process_recommendation(void)
  void
  machine_idle(void)
  {
@@ -2010,7 +2010,19 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	/* Interrupts are expected to be masked on entry or re-entry via
  	 * Idle_load_context()
  	 */
-@@ -399,6 +407,26 @@ OSSynchronizeIO(void)
+ 	assert((__builtin_arm_rsr("DAIF") & DAIF_STANDARD_DISABLE) == DAIF_STANDARD_DISABLE);
++	extern volatile boolean_t gic_vtimer_masked;
++	if (gic_vtimer_masked) {
++		extern void gic_v3_vtimer_poll(void);
++		gic_v3_vtimer_poll();
++		__builtin_arm_yield();
++		__builtin_arm_wsr("DAIFClr", DAIFSC_STANDARD_DISABLE);
++		return;
++	}
+ 	/* Check for, and act on, a WFE recommendation.
+ 	 * Bypasses context spill/fill for a minor perf. increment.
+ 	 * May unmask and restore IRQ+FIQ mask.
+@@ -399,6 +415,26 @@ OSSynchronizeIO(void)
  	__builtin_arm_dsb(DSB_SY);
  }
  
@@ -2037,7 +2049,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  uint64_t
  get_aux_control(void)
  {
-@@ -425,13 +453,18 @@ get_tcr(void)
+@@ -425,13 +461,18 @@ get_tcr(void)
  	MRS(value, "TCR_EL1");
  	return value;
  }
@@ -2056,7 +2068,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	if ((value & DAIF_STANDARD_DISABLE) == DAIF_STANDARD_DISABLE) {
  		return FALSE;
  	}
-@@ -443,7 +476,11 @@ get_mmu_ttb(void)
+@@ -443,7 +484,11 @@ get_mmu_ttb(void)
  {
  	pmap_paddr_t    value;
  
@@ -2068,7 +2080,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	return value;
  }
  
-@@ -461,7 +498,9 @@ ml_feature_supported(uint64_t feature_bit)
+@@ -461,7 +506,9 @@ ml_feature_supported(uint64_t feature_bit)
  {
  	uint64_t aidr_el1_value = 0;
  
@@ -2078,7 +2090,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  
  #ifdef APPLEAVALANCHE
  #endif // APPLEAVALANCHE
-@@ -918,6 +957,14 @@ halt_all_cpus(boolean_t reboot)
+@@ -918,6 +965,14 @@ halt_all_cpus(boolean_t reboot)
  		printf("CPU halted\n");
  		PEHaltRestart(kPEHaltCPU);
  	}
@@ -2093,7 +2105,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	while (1) {
  		;
  	}
-@@ -1140,6 +1187,59 @@ ml_read_chip_revision(unsigned int *rev __unused)
+@@ -1140,6 +1195,59 @@ ml_read_chip_revision(unsigned int *rev __unused)
  #endif
  }
  
@@ -2153,7 +2165,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  void
  ml_parse_cpu_topology(void)
  {
-@@ -1153,6 +1253,7 @@ ml_parse_cpu_topology(void)
+@@ -1153,6 +1261,7 @@ ml_parse_cpu_topology(void)
  	int64_t cluster_max_cpu_phys_id[MAX_CPU_CLUSTER_PHY_ID + 1];
  	const boolean_t cpus_boot_arg_present = PE_parse_boot_argn("cpus", &cpu_boot_arg, sizeof(cpu_boot_arg));
  	const boolean_t cpumask_boot_arg_present = PE_parse_boot_argn("cpumask", &cpumask_boot_arg, sizeof(cpumask_boot_arg));
@@ -2161,7 +2173,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  
  	// The cpus=N and cpumask=N boot args cannot be used simultaneously. Flag this
  	// so that we trigger a panic later in the boot process, once serial is enabled.
-@@ -1218,6 +1319,11 @@ ml_parse_cpu_topology(void)
+@@ -1218,6 +1327,11 @@ ml_parse_cpu_topology(void)
  
  		cpu->phys_id = (uint32_t)ml_readprop(child, "reg", ML_READPROP_MANDATORY);
  
@@ -2173,7 +2185,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  		cpu->l2_cache_size = (uint32_t)ml_readprop(child, "l2-cache-size", 0);
  		cpu->l2_cache_id = (uint32_t)ml_readprop(child, "l2-cache-id", 0);
  		cpu->l3_cache_size = (uint32_t)ml_readprop(child, "l3-cache-size", 0);
-@@ -1334,6 +1440,7 @@ ml_parse_cpu_topology(void)
+@@ -1334,6 +1448,7 @@ ml_parse_cpu_topology(void)
  	cluster_offsets[0] = 0;
  #endif
  	assert(topology_info.boot_cpu != NULL);
@@ -2181,7 +2193,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	ml_read_chip_revision(&topology_info.chip_revision);
  	ml_cluster_power_override(&topology_info.cluster_power_down);
  
-@@ -1344,6 +1451,7 @@ ml_parse_cpu_topology(void)
+@@ -1344,6 +1459,7 @@ ml_parse_cpu_topology(void)
  	 * cores, this is done in start.s (start_cpu) using the per-cpu
  	 * data object.
  	 */
@@ -2189,7 +2201,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	ml_topology_cpu_t *boot_cpu = topology_info.boot_cpu;
  	uint64_t tpidr_el0 = ((boot_cpu->cpu_id << MACHDEP_TPIDR_CPUNUM_SHIFT) & MACHDEP_TPIDR_CPUNUM_MASK) | \
  	    ((boot_cpu->cluster_id << MACHDEP_TPIDR_CLUSTERID_SHIFT) & MACHDEP_TPIDR_CLUSTERID_MASK);
-@@ -1352,6 +1460,7 @@ ml_parse_cpu_topology(void)
+@@ -1352,6 +1468,7 @@ ml_parse_cpu_topology(void)
  	__builtin_arm_wsr64("TPIDR_EL0", tpidr_el0);
  
  	__builtin_arm_wsr64("TPIDRRO_EL0", 0);
@@ -2197,7 +2209,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  }
  
  const ml_topology_info_t *
-@@ -1414,7 +1523,7 @@ ml_get_boot_cluster_type(void)
+@@ -1414,7 +1531,7 @@ ml_get_boot_cluster_type(void)
  int
  ml_get_cpu_number(uint32_t phys_id)
  {
@@ -2206,7 +2218,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  
  	for (unsigned i = 0; i < topology_info.num_cpus; i++) {
  		if (topology_info.cpus[i].phys_id == phys_id) {
-@@ -1445,7 +1554,12 @@ ml_get_cpu_number_local(void)
+@@ -1445,7 +1562,12 @@ ml_get_cpu_number_local(void)
  	unsigned cpu_id;
  
  	/* We identify the CPU based on the constant bits of MPIDR_EL1. */
@@ -2219,7 +2231,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	cpu_id = ml_get_cpu_number((uint32_t)mpidr_el1_value);
  
  	assert(cpu_id <= (unsigned int)ml_get_max_cpu_number());
-@@ -1460,7 +1574,11 @@ ml_get_cluster_number_local()
+@@ -1460,7 +1582,11 @@ ml_get_cluster_number_local()
  	unsigned cluster_id;
  
  	/* We identify the cluster based on the constant bits of MPIDR_EL1. */
@@ -2231,7 +2243,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	cluster_id = ml_get_cluster_number((uint32_t)mpidr_el1_value);
  
  	assert(cluster_id <= (unsigned int)ml_get_max_cluster_number());
-@@ -1705,6 +1823,12 @@ ml_processor_register(ml_processor_info_t *in_processor_info,
+@@ -1705,6 +1831,12 @@ ml_processor_register(ml_processor_info_t *in_processor_info,
  
  	processor_t processor = PERCPU_GET_WITH_BASE(other_percpu_base(this_cpu_datap->cpu_number), processor);
  	*processor_out = processor;
@@ -2244,7 +2256,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	if (!is_boot_cpu) {
  		smr_cpu_init(*processor_out);
  	}
-@@ -1955,7 +2079,14 @@ ml_static_protect(
+@@ -1955,7 +2087,14 @@ ml_static_protect(
  	vm_size_t size,
  	vm_prot_t new_prot __unused)
  {
@@ -2260,7 +2272,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	/**
  	 * Retype any frames that may be passed to the VM to XNU_DEFAULT.
  	 */
-@@ -2465,6 +2596,31 @@ ml_interrupt_prewarm(__unused uint64_t deadline)
+@@ -2465,6 +2604,31 @@ ml_interrupt_prewarm(__unused uint64_t deadline)
  #define KERNEL_CNTKCTL_EL1   "CNTKCTL_EL1"
  #endif
  
@@ -2292,7 +2304,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  /*
   * Assumes fiq, irq disabled.
   */
-@@ -2476,10 +2632,26 @@ ml_set_decrementer(uint32_t dec_value)
+@@ -2476,10 +2640,26 @@ ml_set_decrementer(uint32_t dec_value)
  	assert(ml_get_interrupts_enabled() == FALSE);
  	cdp->cpu_decrementer = dec_value;
  
@@ -2319,7 +2331,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	}
  }
  
-@@ -2490,7 +2662,7 @@ ml_set_decrementer(uint32_t dec_value)
+@@ -2490,7 +2670,7 @@ ml_set_decrementer(uint32_t dec_value)
  static inline uint64_t
  speculative_timebase(void)
  {
@@ -2328,7 +2340,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  }
  
  /**
-@@ -2502,7 +2674,7 @@ static inline uint64_t
+@@ -2502,7 +2682,7 @@ static inline uint64_t
  nonspeculative_timebase(void)
  {
  #if   __ARM_ARCH_8_6__
@@ -2337,7 +2349,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  #else
  	// ISB required by ARMV7C.b section B8.1.2 & ARMv8 section D6.1.2
  	// "Reads of CNT[PV]CT[_EL0] can occur speculatively and out of order relative
-@@ -2612,11 +2784,26 @@ ml_get_decrementer(void)
+@@ -2612,11 +2792,26 @@ ml_get_decrementer(void)
  	if (cdp->cpu_get_decrementer_func) {
  		dec = cdp->cpu_get_decrementer_func();
  	} else {
@@ -2364,7 +2376,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	}
  
  	return dec;
-@@ -2625,6 +2812,9 @@ ml_get_decrementer(void)
+@@ -2625,6 +2820,9 @@ ml_get_decrementer(void)
  boolean_t
  ml_get_timer_pending(void)
  {
@@ -2374,7 +2386,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	uint64_t cntv_ctl = __builtin_arm_rsr64(KERNEL_CNTV_CTL_EL0);
  	return ((cntv_ctl & CNTV_CTL_EL0_ISTATUS) != 0) ? TRUE : FALSE;
  }
-@@ -2677,6 +2867,12 @@ _enable_timebase_event_stream(uint32_t bit_index)
+@@ -2677,6 +2875,12 @@ _enable_timebase_event_stream(uint32_t bit_index)
  
  	uint64_t cntkctl = __builtin_arm_rsr64(KERNEL_CNTKCTL_EL1);
  
@@ -2387,7 +2399,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	cntkctl |= (bit_index << CNTKCTL_EL1_EVENTI_SHIFT);
  	cntkctl |= CNTKCTL_EL1_EVNTEN;
  	cntkctl |= CNTKCTL_EL1_EVENTDIR; /* 1->0; why not? */
-@@ -2685,7 +2881,7 @@ _enable_timebase_event_stream(uint32_t bit_index)
+@@ -2685,7 +2889,7 @@ _enable_timebase_event_stream(uint32_t bit_index)
  	 * If the SOC supports it (and it isn't broken), enable
  	 * EL0 access to the timebase registers.
  	 */
@@ -2396,7 +2408,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  		cntkctl |= (CNTKCTL_EL1_PL0PCTEN | CNTKCTL_EL1_PL0VCTEN);
  	}
  
-@@ -2708,11 +2904,19 @@ _enable_virtual_timer(void)
+@@ -2708,11 +2912,19 @@ _enable_virtual_timer(void)
  	uint64_t cntvctl = CNTV_CTL_EL0_ENABLE; /* One wants to use 32 bits, but "mrs" prefers it this way */
  
  	__builtin_arm_wsr64(KERNEL_CNTV_CTL_EL0, cntvctl);
@@ -2416,7 +2428,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  }
  
  void
-@@ -2720,13 +2924,17 @@ fiq_context_init(boolean_t enable_fiq __unused)
+@@ -2720,13 +2932,17 @@ fiq_context_init(boolean_t enable_fiq __unused)
  {
  	/* Interrupts still disabled. */
  	assert(ml_get_interrupts_enabled() == FALSE);
@@ -2434,7 +2446,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  }
  
  /**
-@@ -2762,6 +2970,9 @@ wfe_timeout_configure(void)
+@@ -2762,6 +2978,9 @@ wfe_timeout_configure(void)
  		events_per_sec = USEC_PER_SEC;
  	}
  	ticks_per_sec = gPEClockFrequencyInfo.timebase_frequency_hz;
@@ -2444,7 +2456,7 @@ diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
  	ticks_per_event = ticks_per_sec / events_per_sec;
  
  	/* Bit index of next power of two greater than ticks_per_event */
-@@ -3394,6 +3605,17 @@ ml_unsafe_kernel_text_init(void)
+@@ -3394,6 +3613,17 @@ ml_unsafe_kernel_text_init(void)
  	    size == sizeof(int)) {
  		_unsafe_kernel_text_initialized = true;
  		_unsafe_kernel_text = (0 == *(const int *)value);
@@ -2779,10 +2791,15 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  
  #if KASAN_TBI
  #include <san/kasan.h>
-@@ -804,6 +806,23 @@ sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused
+@@ -804,6 +806,28 @@ sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused
  #endif
  	bool is_user = PSR64_IS_USER(get_saved_state_cpsr(state));
  
++	{
++		extern void gic_v3_vtimer_poll(void);
++		gic_v3_vtimer_poll();
++	}
++
 +	if (is_user && class != ESR_EC_SVC_64) {
 +		/* darwin: the first user-mode faults, on one line each, before they become signals */
 +		static uint32_t user_faults_said;
@@ -2803,7 +2820,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  #if CONFIG_SPTM
  	// Lockdown should only be initiated for kernel exceptions
  	assert(!(is_user && did_initiate_panic_lockdown));
-@@ -1010,6 +1029,10 @@ sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused
+@@ -1010,6 +1034,10 @@ sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused
  			break;
  		}
  #endif /* CONFIG_XNUPOST */
@@ -2814,7 +2831,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  		handle_uncategorized(&context->ss);
  		break;
  
-@@ -1229,6 +1252,30 @@ handle_uncategorized(arm_saved_state_t *state)
+@@ -1229,6 +1257,30 @@ handle_uncategorized(arm_saved_state_t *state)
  #endif /* CONFIG_DTRACE */
  
  	if (PSR64_IS_KERNEL(get_saved_state_cpsr(state))) {
@@ -2845,7 +2862,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  		if (IS_ARM_GDB_TRAP(instr)) {
  			boolean_t interrupt_state;
  			exception = EXC_BREAKPOINT;
-@@ -2497,7 +2544,10 @@ handle_kernel_tag_check_fault(arm_saved_state_t *state, uint64_t esr, vm_offset_
+@@ -2497,7 +2549,10 @@ handle_kernel_tag_check_fault(arm_saved_state_t *state, uint64_t esr, vm_offset_
  }
  #endif /* HAS_MTE */
  
@@ -2857,7 +2874,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  handle_kernel_guard_object_fault(vm_offset_t fault_addr, thread_t thread)
  {
  	exception_info_t info = {
-@@ -2989,7 +3039,10 @@ handle_simd_trap(arm_saved_state_t *state, uint64_t esr)
+@@ -2989,7 +3044,10 @@ handle_simd_trap(arm_saved_state_t *state, uint64_t esr)
  	uint32_t                   instr     = 0;
  
  	if (PSR64_IS_KERNEL(get_saved_state_cpsr(state))) {
@@ -2869,7 +2886,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  	}
  
  	COPYIN(get_saved_state_pc(state), (char *)&instr, sizeof(instr));
-@@ -3242,6 +3295,15 @@ sleh_invalid_stack(arm_context_t *context, uint64_t esr __unused, vm_offset_t fa
+@@ -3242,6 +3300,15 @@ sleh_invalid_stack(arm_context_t *context, uint64_t esr __unused, vm_offset_t fa
  	thread_t thread = current_thread();
  	vm_offset_t kernel_stack_bottom, sp;
  
