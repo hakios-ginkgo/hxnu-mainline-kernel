@@ -202,7 +202,7 @@ diff --git a/bsd/conf/files b/bsd/conf/files
  
  bsd/libkern/crc32.c			standard
  bsd/libkern/random.c			standard
-@@ -155,6 +264,29 @@ bsd/miscfs/devfs/devfs_vfsops.c		optional devfs
+@@ -155,6 +268,29 @@ bsd/miscfs/devfs/devfs_vfsops.c		optional devfs
  bsd/miscfs/mockfs/mockfs_fsnode.c	optional mockfs
  bsd/miscfs/mockfs/mockfs_vfsops.c	optional mockfs
  bsd/miscfs/mockfs/mockfs_vnops.c	optional mockfs
@@ -232,7 +232,7 @@ diff --git a/bsd/conf/files b/bsd/conf/files
  
  bsd/miscfs/routefs/routefs_ops.c	optional routefs
  
-@@ -380,6 +512,7 @@ bsd/security/audit/audit_syscalls.c		standard
+@@ -380,6 +516,7 @@ bsd/security/audit/audit_syscalls.c		standard
  bsd/security/audit/audit_worker.c		optional config_audit
  
  bsd/pthread/pthread_shims.c		standard
@@ -240,7 +240,7 @@ diff --git a/bsd/conf/files b/bsd/conf/files
  bsd/pthread/pthread_priority.c		standard
  bsd/pthread/pthread_workqueue.c		standard
  
-@@ -403,6 +536,7 @@ bsd/kern/kern_debug.c			standard
+@@ -403,6 +540,7 @@ bsd/kern/kern_debug.c			standard
  bsd/kern/kern_symfile.c			standard
  bsd/kern/kern_descrip.c			standard
  bsd/kern/kern_guarded.c			standard
@@ -328,7 +328,7 @@ diff --git a/iokit/conf/files b/iokit/conf/files
  iokit/Kernel/IOPlatformIO.cpp				optional iokitcpp
  
  iokit/Kernel/IOCPU.cpp					optional iokitcpp
-@@ -111,8 +133,10 @@ iokit/Tests/TestServices/TestIODeviceMemoryRosetta.cpp optional iokitcpp
+@@ -111,8 +134,10 @@ iokit/Tests/TestServices/TestIODeviceMemoryRosetta.cpp optional iokitcpp
  iokit/Tests/TestServices/TestIOUserClient2022Entitlements.cpp optional iokitcpp
  iokit/Tests/TestServices/TestIOServiceUserNotification.cpp optional iokitcpp
  iokit/Tests/TestServices/TestIODataQueues.cpp optional iokitcpp
@@ -607,7 +607,7 @@ diff --git a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
 +osfmk/gsi/gsi_pcb.c		optional arch_gsi
 +osfmk/gsi/gsi_copyio.c		optional arch_gsi
 +osfmk/gsi/gsi_copyio_asm.s	optional arch_gsi
-+osfmk/gsi/gsi_atomics.s		optional arch_gsi
++osfmk/gsi/gsi_atomics.s		standard
 +osfmk/gsi/gsi_smp.c		optional arch_gsi
 +osfmk/gsi/gsi_user.c		optional arch_gsi
 +osfmk/gsi/gsi_lse.c		optional arch_gsi

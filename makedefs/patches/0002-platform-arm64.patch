@@ -2518,6 +2518,30 @@ diff --git a/osfmk/arm64/machine_routines_asm.s b/osfmk/arm64/machine_routines_a
  #endif /* HAS_PARAVIRTUALIZED_PAC */
  
  #endif /* defined(HAS_APPLE_PAC) */
+@@ -1461,7 +1498,7 @@ LEXT(hw_lck_ticket_reserve_orig_allow_invalid)
+ 	mov		x8, x0
+ 	mov		w9, #HW_LCK_TICKET_LOCK_INC_WORD
+ 1:
+-#if defined(__ARM_ARCH_8_2__) && !KASAN_TBI
++#if defined(__ARM_ARCH_8_2__) && !KASAN_TBI && !defined(__ARM_NO_LSE__)
+ 	ldr 		w0, [x8]
+ #else
+ 	ldaxr		w0, [x8]
+@@ -1470,12 +1507,12 @@ LEXT(hw_lck_ticket_reserve_orig_allow_invalid)
+ 	tbz		w0, #HW_LCK_TICKET_LOCK_VALID_BIT, 9f /* lock valid ? */
+ 
+ 	add		w11, w0, w9
+-#if defined(__ARM_ARCH_8_2__) && !KASAN_TBI
++#if defined(__ARM_ARCH_8_2__) && !KASAN_TBI && !defined(__ARM_NO_LSE__)
+ 	mov		w12, w0
+ 	casa		w0, w11, [x8]
+ 	cmp		w12, w0
+ 	b.ne		2b
+-#else /* __ARM_ARCH_8_2__ && !KASAN_TBI */
++#else /* __ARM_ARCH_8_2__ && !KASAN_TBI && !__ARM_NO_LSE__ */
+ #if KASAN_TBI
+ 	/*
+ 	 * Memory tagging introduces a further scenario that can lead to an invalid
 diff --git a/osfmk/arm64/pac_asm.h b/osfmk/arm64/pac_asm.h
 --- a/osfmk/arm64/pac_asm.h
 +++ b/osfmk/arm64/pac_asm.h
@@ -2759,7 +2783,38 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  		handle_uncategorized(&context->ss);
  		break;
  
-@@ -2497,7 +2520,10 @@ handle_kernel_tag_check_fault(arm_saved_state_t *state, uint64_t esr, vm_offset_
+@@ -1229,6 +1252,30 @@ handle_uncategorized(arm_saved_state_t *state)
+ #endif /* CONFIG_DTRACE */
+ 
+ 	if (PSR64_IS_KERNEL(get_saved_state_cpsr(state))) {
++		if ((instr & 0xfffffeff) == 0xd500409f || (instr & 0xfffffeff) == 0xd500407f ||
++		    (instr & 0xffffffe0) == 0xd5184280) {
++			/* ARMv8.0 cores (e.g. Kryo 260) lack ARMv8.1 PAN and ARMv8.2 UAO. */
++			set_saved_state_pc(state, get_saved_state_pc(state) + 4);
++			return;
++		}
++		if ((instr & 0xffffffe0) == 0xd5384260) {
++			/* mrs x?, pan -> bit 22 (PAN=1) so machine_switch_context()'s PAN assertion passes */
++			uint32_t rt = instr & 0x1f;
++			if (rt < 31) {
++				set_saved_state_reg(state, rt, 0x400000ULL);
++			}
++			set_saved_state_pc(state, get_saved_state_pc(state) + 4);
++			return;
++		}
++		if ((instr & 0xffffffe0) == 0xd5384280) {
++			/* mrs x?, uao -> 0 */
++			uint32_t rt = instr & 0x1f;
++			if (rt < 31) {
++				set_saved_state_reg(state, rt, 0);
++			}
++			set_saved_state_pc(state, get_saved_state_pc(state) + 4);
++			return;
++		}
+ 		if (IS_ARM_GDB_TRAP(instr)) {
+ 			boolean_t interrupt_state;
+ 			exception = EXC_BREAKPOINT;
+@@ -2497,7 +2544,10 @@ handle_kernel_tag_check_fault(arm_saved_state_t *state, uint64_t esr, vm_offset_
  }
  #endif /* HAS_MTE */
  
@@ -2771,7 +2826,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  handle_kernel_guard_object_fault(vm_offset_t fault_addr, thread_t thread)
  {
  	exception_info_t info = {
-@@ -2989,7 +3015,10 @@ handle_simd_trap(arm_saved_state_t *state, uint64_t esr)
+@@ -2989,7 +3039,10 @@ handle_simd_trap(arm_saved_state_t *state, uint64_t esr)
  	uint32_t                   instr     = 0;
  
  	if (PSR64_IS_KERNEL(get_saved_state_cpsr(state))) {
@@ -2783,7 +2838,7 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  	}
  
  	COPYIN(get_saved_state_pc(state), (char *)&instr, sizeof(instr));
-@@ -3242,6 +3271,15 @@ sleh_invalid_stack(arm_context_t *context, uint64_t esr __unused, vm_offset_t fa
+@@ -3242,6 +3295,15 @@ sleh_invalid_stack(arm_context_t *context, uint64_t esr __unused, vm_offset_t fa
  	thread_t thread = current_thread();
  	vm_offset_t kernel_stack_bottom, sp;
  
