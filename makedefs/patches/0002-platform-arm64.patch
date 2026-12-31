@@ -1292,6 +1292,37 @@ diff --git a/osfmk/arm64/cpu.c b/osfmk/arm64/cpu.c
  		platform_cache_idle_enter();
  #endif
  
+diff --git a/osfmk/arm64/cswitch.s b/osfmk/arm64/cswitch.s
+--- a/osfmk/arm64/cswitch.s
++++ b/osfmk/arm64/cswitch.s
+@@ -80,9 +80,13 @@
+ 	strb	w$1, [$0, SS64_KERNEL_DIT]
+ #endif //__ARM_ARCH_8_4__
+ #if __ARM_ARCH_8_2__
++	mrs		x$1, id_aa64mmfr2_el1
++	tst		x$1, #0xf0
++	b.eq	99f
+ 	mrs		x$1, UAO
+ 	lsr     x$1, x$1, #0 + PSR64_UAO_SHIFT
+ 	strb	w$1, [$0, SS64_KERNEL_UAO]
++99:
+ #endif //__ARM_ARCH_8_2__
+ 
+ /* AAPCS-64 Page 14
+@@ -142,9 +146,13 @@
+ 	msr		TCO, x$1
+ #endif //HAS_MTE
+ #if __ARM_ARCH_8_2__
++	mrs		x$1, id_aa64mmfr2_el1
++	tst		x$1, #0xf0
++	b.eq	98f
+ 	ldrb	w$1, [$0, SS64_KERNEL_UAO]
+ 	lsl     x$1, x$1, #0 + PSR64_UAO_SHIFT
+ 	msr		UAO, x$1
++98:
+ #endif //__ARM_ARCH_8_2__
+ #if __ARM_ARCH_8_4__
+ 	ldrb	w$1, [$0, SS64_KERNEL_DIT]
 diff --git a/osfmk/arm64/kpc.c b/osfmk/arm64/kpc.c
 --- a/osfmk/arm64/kpc.c
 +++ b/osfmk/arm64/kpc.c

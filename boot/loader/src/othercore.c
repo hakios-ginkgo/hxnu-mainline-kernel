@@ -207,8 +207,17 @@ __asm__ (
         ".globl other_cpu_return_stub\n"
         "other_cpu_return_stub:\n"              /* x0..x7 as for loader_return_stub */
         "  msr daifset, #0xf\n"
+        /* Only clear PAN/UAO when the CPU implements them (ARMv8.0 traps them as undef). */
+        "  mrs x9, id_aa64mmfr1_el1\n"
+        "  ubfx x9, x9, #20, #4\n"
+        "  cbz x9, 10f\n"
         "  .inst 0xd500409f\n"                  /* msr PAN, #0 */
+        "10:\n"
+        "  mrs x9, id_aa64mmfr2_el1\n"
+        "  ubfx x9, x9, #4, #4\n"
+        "  cbz x9, 11f\n"
         "  .inst 0xd500407f\n"                  /* msr UAO, #0 */
+        "11:\n"
         "  mrs x9, sctlr_el1\n"
         "  bic x9, x9, #0x1\n"
         "  bic x9, x9, #0x4\n"
