@@ -1,0 +1,38 @@
+/dts-v1/;
+
+// Xiaomi Redmi Note 8 (ginkgo). Started by tools/boards.py new.
+// Every value here is to be checked against the device before it is relied on (doc/porting/porting.md).
+/ {
+	name = "ginkgo";                        // what the loader puts in /chosen/darwin-board
+	description = "Xiaomi Redmi Note 8";
+	soc = "sm6125";
+
+	// Nothing yet: a feature is listed once its driver has been seen to work on this board
+	// (doc/porting/porting.md goes through them in the order to try).
+	features = "cpufreq-epss", "buttons-pmic";
+
+	backlight {
+		type = "soft";
+	};
+
+	buttons {
+		pon = <0x008>;
+		pon-name = "the PM6125's power-on block";
+		volume-up = <0x0c4>;
+		volume-up-name = "GPIO5 of the PM6125";
+	};
+
+	rtc {
+		peripheral = <0x060>;
+		name = "the PM6125's RTC";
+	};
+
+	uefi {
+		fd-base = <0x5fc00000>;
+		fd-size = <0x00300000>;
+	};
+
+	loader {
+		fb-base = <0x5c000000>;
+	};
+};

@@ -1,0 +1,53 @@
+/dts-v1/;
+
+// sm6125 (trinket). Started by tools/boards.py new, populated from willow-hackios (SM6125).
+// Verify every address against ginkgo's live device tree:
+//   tools/boards.py compare ginkgo --dts phone.dts
+/ {
+	name = "sm6125";
+	description = "sm6125";
+
+	clocks {
+		gcc = <0x01400000>;
+		dispcc = <0x05f00000>;
+	};
+
+	display {
+		dsi0 = <0x05e94000>;
+	};
+
+	pins {
+		tlmm = <0x00500000>;
+	};
+
+	spmi {
+		core = <0x01c40000>;
+		cnfg = <0x01c0a000>;
+		observer = <0x03e00000>;
+		ee = <0>;
+		channels = <0x01e00000>;
+	};
+
+	thermal {
+		tsens = <0x04411000>;
+	};
+
+	cpufreq {
+		block = "osm";
+		epss = <0x0f521000>;
+		epss-domain-size = <0x2000>;
+		domains = <0x0f521000 0x0f523000>;
+		domain-cores = <4 4>;
+	};
+
+	platform {
+		io-base = <0x00400000>;
+		io-size = <0x3fc00000>;
+		psci = "smc";
+		gic-dist = <0x0f200000>;
+		gic-redist = <0x0f300000>;
+		cores = <8>;
+		core-shift = <8>;
+		small-cores = <0x0f>;
+	};
+};
