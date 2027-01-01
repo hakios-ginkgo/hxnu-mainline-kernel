@@ -9,7 +9,7 @@
 
 	// Nothing yet: a feature is listed once its driver has been seen to work on this board
 	// (doc/porting/porting.md goes through them in the order to try).
-	features = "cpufreq-epss", "buttons-pmic", "touch-spi";
+	features = "cpufreq-epss", "buttons-pmic", "touch-spi", "gpu-a610";
 
 	backlight {
 		type = "soft";
@@ -48,5 +48,23 @@
 
 	loader {
 		fb-base = <0x5c000000>;
+	};
+
+	gpu {
+		model = "Adreno 610";
+		chip-id = <0x06010000>;
+		firmware = "fw";
+		gmem-kb = <132>;
+		primitive-fifo = <0x00080000>;
+		hang-cycles = <0x3ffff>;
+		speed-fuse = <0>;
+		gaming-fuse = <0x6018>;
+		highest-bank-bit = <13>;
+		gcc-debug-gpucc = <0x0>;
+		zap-memory = <0x57115000>;
+		zap-must-authenticate;
+		speeds-khz = <320000 465000 600000 745000 820000 900000>;
+		speed-levels = <64 128 192 256 320 384>;
+		default-speed = <4>;
 	};
 };

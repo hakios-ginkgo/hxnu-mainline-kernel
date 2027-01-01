@@ -205,12 +205,15 @@ in_memory(const void *table)
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #define KERNEL 1
 #define DARWIN_MMIO_TEST 1
+#define SMMU_STREAM_MASK        0x400u
 #define get adreno_get
 #define set adreno_set
 #include "board/board.c"
 #include "board/soc.h"
 const struct cmd_db_header *darwin_soc_cmd_db(void) { return NULL; }    /* (no list of RPMh's: these scenarios ask for no rail) */
+#include "board/rpm_glink.c"
 #include "board/adreno.c"
+#include "board/adreno_a610.c"
 #include "board/adreno_queue.c"
 #include "board/adreno_address.c"
 #include "board/adreno_core.c"

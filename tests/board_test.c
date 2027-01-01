@@ -282,7 +282,8 @@ table(void)
 		CHECK(!(b->features & (DARWIN_HAS_TOUCH_GOODIX | DARWIN_HAS_TOUCH_FT3658U)) || b->touch.reset >= 0,
 		    "%s: a touch controller's driver without its reset", b->name);
 		CHECK(!(b->features & DARWIN_HAS_TOUCH_SPI) || (b->touch.serial_engine != 0 && b->touch.se_clock != 0 &&
-		    b->touch.data_in != b->touch.data_out && b->touch.clock != b->touch.chip_select && b->rpmh.cmd_db != 0),
+		    b->touch.data_in != b->touch.data_out && b->touch.clock != b->touch.chip_select &&
+		    (b->rpmh.cmd_db != 0 || b->rpm_glink.msg_ram != 0)),
 		    "%s: the driver of a touch controller on SPI without its wiring", b->name);
 		CHECK(!(b->features & DARWIN_HAS_TOUCH_FT3658U) || b->touch.analog_supply != NULL,
 		    "%s: the FT3658U's driver without its analog supply", b->name);
@@ -309,8 +310,11 @@ table(void)
 		    b->adreno.cx_misc != 0 && b->adreno.rscc != 0 && b->adreno.smmu != 0 && b->adreno.pdc != 0 &&
 		    b->adreno.qfprom != 0 && b->clocks.gcc != 0 && b->rpmh.cmd_db != 0), "%s: gpu-a660 without the GPU's blocks",
 		    b->name);
-		if (b->features & DARWIN_HAS_GPU_A660) {
-			CHECK(b->gpu.chip_id != 0 && b->gpu.model != NULL && b->gpu.firmware != NULL, "%s: gpu-a660 without gpu { }", b->name);
+		CHECK(!(b->features & DARWIN_HAS_GPU_A610) || (b->adreno.gpu != 0 && b->adreno.gpucc != 0 &&
+		    b->adreno.smmu != 0 && b->clocks.gcc != 0 && b->rpm_glink.msg_ram != 0),
+		    "%s: gpu-a610 without the GPU's blocks or rpm-glink", b->name);
+		if (b->features & (DARWIN_HAS_GPU_A660 | DARWIN_HAS_GPU_A610)) {
+			CHECK(b->gpu.chip_id != 0 && b->gpu.model != NULL && b->gpu.firmware != NULL, "%s: gpu without gpu { }", b->name);
 			CHECK(b->gpu.speed_count >= 1 && b->gpu.speed_count <= 6 && b->gpu.default_speed >= 1 &&
 			    b->gpu.default_speed <= b->gpu.speed_count, "%s: %u GPU speeds, default %u", b->name, b->gpu.speed_count,
 			    b->gpu.default_speed);

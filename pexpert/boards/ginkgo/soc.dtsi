@@ -32,6 +32,19 @@
 		tsens = <0x04411000>;
 	};
 
+	rpm-glink {
+		msg-ram = <0x045f0000>;
+		msg-ram-size = <0x7000>;
+		ipc = <0x0f111000>;
+	};
+
+	adreno {
+		gpu = <0x05900000>;
+		gpucc = <0x05990000>;
+		smmu = <0x059a0000>;
+		qfprom = <0x01b40000>;
+	};
+
 	cpufreq {
 		block = "osm";
 		epss = <0x0f521000>;

@@ -169,6 +169,13 @@
 		tcs-offset = <0xd00>;           // qcom,tcs-offset of that node
 	};
 
+	// RPM GLINK: for SM6125 / Adreno 610 ("gpu-a610").
+	rpm-glink {
+		msg-ram = <0>;                  // qcom,rpm-msg-ram shared memory base
+		msg-ram-size = <0>;             // ... and size
+		ipc = <0>;                      // qcom,ipc (apcs) register base for AP2RPM interrupts
+	};
+
 	// The Adreno's blocks, for the feature "gpu-a660". From the SoC's -gpu.dtsi (qcom,kgsl-3d0 and qcom,gmu,
 	// by their reg-names) and its main .dtsi. What differs between phones is the board's gpu { }.
 	adreno {
@@ -219,6 +226,7 @@
 		uart = <0x09000000>;            // optional: a PL011 for the kernel's serial console (the emulator has one)
 		cores = <8>;                    // the cpu@ nodes
 		core-shift = <8>;               // where the core's number is in its reg: 8 for 0x000, 0x100 ..., 0 for 0, 1 ...
+		cpu-mpidrs = <0>;               // optional: explicit MPIDR values for each core
 		small-cores = <0x0f>;           // optional: a bit for each core of the lowest capacity-dmips-mhz
 		psci = "smc";                   // the psci node's method: "smc" or "hvc"
 		timeout-scale = <20>;           // optional: how many times longer the kernel waits for a lock; for emulators
