@@ -252,4 +252,22 @@
 #define EVENT_INVALIDATE_DEPTH  0x18
 #define EVENT_INVALIDATE_COLOR  0x19
 
+/* ---- Adreno 610 (SM6125 / trinket) clocks & core registers ---- */
+
+#define GCC_A610_SYS_NOC_COMPUTE_SF_AXI_CBCR 0x1050c
+#define GCC_A610_CFG_AHB_CBCR   0x36004
+#define GCC_A610_MEMNOC_GFX_CBCR 0x3600c
+#define GCC_A610_SNOC_DVM_GFX_CBCR 0x36018
+#define GCC_A610_BIMC_GPU_AXI_CBCR 0x71154
+
+#define RBBM_PERFCTR_CP_0       GPU_WORD(0x0400)
+#define RBBM_NC_MODE_CNTL       GPU_WORD(0x0534)
+#define CP_PERFCTR_CP_SEL_0     GPU_WORD(0x08d0)
+#define UCHE_MODE_CNTL          GPU_WORD(0x0e01)
+#define UCHE_GMEM_RANGE_MIN     GPU_WORD(0x0e0b)
+#define UCHE_GMEM_RANGE_MAX     GPU_WORD(0x0e0d)
+#define RB_NC_MODE_CNTL         GPU_WORD(0x8e08)
+#define SP_NC_MODE_CNTL         GPU_WORD(0xae02)
+#define TPL1_NC_MODE_CNTL       GPU_WORD(0xb604)
+
 #endif /* DARWIN_ADRENO_REGS_H */

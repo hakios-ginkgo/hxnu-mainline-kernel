@@ -103,8 +103,8 @@ SOC_SCHEMA = {
     'thermal': {'tsens': ([int], True)},
     'spmi': {'core': (int, True), 'cnfg': (int, True), 'observer': (int, True), 'channels': (int, False),
              'ee': (int, False), 'channel_map': (int, False), 'bus': (int, False)},
-    'adreno': {'gpu': (int, True), 'gmu': (int, True), 'gpucc': (int, True), 'cx_misc': (int, True), 'rscc': (int, True),
-               'smmu': (int, True), 'pdc': (int, True), 'qfprom': (int, True), 'tsens': (int, False)},
+    'adreno': {'gpu': (int, True), 'gmu': (int, False), 'gpucc': (int, True), 'cx_misc': (int, False), 'rscc': (int, False),
+               'smmu': (int, True), 'pdc': (int, False), 'qfprom': (int, True), 'tsens': (int, False)},
     'pins': {'tlmm': (int, True)},
     'smmu': {'apps': (int, True), **{key: ([int], False) for key in SMMU_STREAMS}},
     'camera': {'camcc': (int, True), 'ife': (int, True), 'csid': (int, True), 'csiphy': (int, True),
@@ -115,6 +115,7 @@ SOC_SCHEMA = {
     'ipc': {'aoss': (int, True), 'ipcc': (int, True), 'smem': (int, True), 'smem_size': (int, True),
             'smem_lock': (int, True), 'ipcc_interrupt': (int, False)},
     'ipa': {'registers': (int, True), 'shared': (int, True), 'gsi': (int, True), 'imem': (int, True)},
+    'rpm_glink': {'msg_ram': (int, True), 'msg_ram_size': (int, True), 'ipc': (int, True)},
     'rpmh': {'cmd_db': (int, True), 'cmd_db_size': (int, True), 'rsc': (int, True), 'tcs_offset': (int, True)},
     'scmi_perf': {'shmem': (int, True), 'mailbox': (int, True), 'doorbell': (int, True)},
     'virtio': {'mmio': (int, True), 'transports': (int, True)},
@@ -197,6 +198,7 @@ FEATURE_NEEDS = {'bluetooth-wcn-uart': ('pins', 'clocks', 'rpmh', 'spmi'), 'virt
                  'torch-pm8350c': ('spmi',), 'ddr-rpmh': ('rpmh',),
                  'camera-sm7325': ('spmi', 'pins', 'clocks', 'rpmh', 'smmu', 'camera'),
                  'gpu-a660': ('adreno', 'clocks', 'rpmh'),
+                 'gpu-a610': ('adreno', 'clocks', 'rpm_glink'),
                  # the part drivers that drive the SoC's pins, switch a bus's clocks on in the GCC, ask RPMh
                  # for a part's supply, and give a device its addresses in the SMMU
                  'touch-goodix': ('pins', 'clocks', 'rpmh'), 'touch-ft3658u': ('pins', 'clocks', 'rpmh'),
@@ -224,6 +226,7 @@ FEATURE_BOOTARGS = {
     'adsp': 'adsp=1',
     'display-scan': 'fb_scan=1, the default',
     'gpu-a660': 'gpu=1',
+    'gpu-a610': 'gpu=1',
     'virtio': 'virtio_net=1, virtio_input=1',
     'touch-goodix': 'touchscreen=1',
     'touch-ft3658u': 'touchscreen=1',
@@ -244,7 +247,7 @@ FEATURE_BOOTARGS = {
 # features that are a driver of one part as one phone has it wired, by the first word of their names
 PART_DRIVERS = ('bluetooth', 'touch', 'speaker', 'haptic', 'imu', 'torch', 'camera', 'wifi', 'mic', 'modem')
 # ... and of the board's own file
-FEATURE_NEEDS_OF_BOARD = {'bluetooth-wcn-uart': 'bluetooth', 'gpu-a660': 'gpu', 'adsp': 'adsp', 'buttons-pmic': 'buttons', 'torch-pm8350c': 'torch',
+FEATURE_NEEDS_OF_BOARD = {'bluetooth-wcn-uart': 'bluetooth', 'gpu-a660': 'gpu', 'gpu-a610': 'gpu', 'adsp': 'adsp', 'buttons-pmic': 'buttons', 'torch-pm8350c': 'torch',
                           'haptic-aw86927': 'haptic', 'speaker-aw88261': 'speaker', 'mic-wcd938x': 'mic', 'touch-goodix': 'touch',
                           'touch-ft3658u': 'touch', 'touch-spi': 'touch', 'touch-synaptics': 'touch', 'touch-ft5x06': 'touch_i2c', 'camera-sm7325': 'camera', 'imu-lsm6dso': 'imu',
                           'imu-bmi160': 'imu', 'bluetooth-wcn6750': 'bt_wcn6750',
@@ -385,6 +388,10 @@ def feature_needs(feature, board, soc):
         needs.append(f'{clocks_missing(soc)} in [clocks] of {soc_file}')
     if feature == 'gpu-a660' and clocks_missing(soc, ('gcc_disp_ahb_cbcr',)):
         needs.append(f'gcc_disp_ahb_cbcr in [clocks] of {soc_file}')
+    if feature == 'gpu-a660' and isinstance(soc.get('adreno'), dict):
+        missing = [k for k in ('gmu', 'cx_misc', 'rscc', 'pdc') if k not in soc['adreno']]
+        if missing:
+            needs.append(f'{", ".join(missing)} in [adreno] of {soc_file}')
     radio = board.get('wifi')
     if feature == 'wifi-wcn6750' and not (isinstance(radio, dict) and 'dsp_memory' in radio and 'dsp_memory_size' in radio):
         needs.append('dsp_memory and dsp_memory_size in [wifi] of the board file')
@@ -404,6 +411,7 @@ def feature_requirements(feature):
         of_soc['clocks'] = list(DISPLAY_CLOCKS)
     if feature == 'gpu-a660':
         of_soc['clocks'].append('gcc_disp_ahb_cbcr')
+        of_soc['adreno'] = ['gmu', 'cx_misc', 'rscc', 'pdc']
     of_board = {}
     section = FEATURE_NEEDS_OF_BOARD.get(feature)
     if section:
@@ -1104,9 +1112,9 @@ def table_text(socs, boards):
         adreno = soc.get('adreno')
         if adreno:
             out += ['\t\t.adreno = {',
-                    f'\t\t\t.gpu = {adreno["gpu"]:#010x}, .gmu = {adreno["gmu"]:#010x}, .gpucc = {adreno["gpucc"]:#010x},',
-                    f'\t\t\t.cx_misc = {adreno["cx_misc"]:#010x}, .rscc = {adreno["rscc"]:#010x}, .smmu = {adreno["smmu"]:#010x},',
-                    f'\t\t\t.pdc = {adreno["pdc"]:#010x}, .qfprom = {adreno["qfprom"]:#010x}, .tsens = {adreno.get("tsens", 0):#010x},',
+                    f'\t\t\t.gpu = {adreno["gpu"]:#010x}, .gmu = {adreno.get("gmu", 0):#010x}, .gpucc = {adreno["gpucc"]:#010x},',
+                    f'\t\t\t.cx_misc = {adreno.get("cx_misc", 0):#010x}, .rscc = {adreno.get("rscc", 0):#010x}, .smmu = {adreno["smmu"]:#010x},',
+                    f'\t\t\t.pdc = {adreno.get("pdc", 0):#010x}, .qfprom = {adreno["qfprom"]:#010x}, .tsens = {adreno.get("tsens", 0):#010x},',
                     '\t\t},']
         pins = soc.get('pins')
         if pins:
@@ -1142,6 +1150,10 @@ def table_text(socs, boards):
                        (f', .ipcc_interrupt = {ipc["ipcc_interrupt"]}' if 'ipcc_interrupt' in ipc else '') + ' },')
         if 'ipa' in soc:
             out.append('\t\t.ipa = { ' + ', '.join(f'.{key} = {soc["ipa"][key]:#010x}' for key in SOC_SCHEMA['ipa']) + ' },')
+        rpm_glink = soc.get('rpm_glink')
+        if rpm_glink:
+            out.append(f'\t\t.rpm_glink = {{ .msg_ram = {rpm_glink["msg_ram"]:#010x}, '
+                       f'.msg_ram_size = {rpm_glink["msg_ram_size"]:#x}, .ipc = {rpm_glink["ipc"]:#010x} }},')
         rpmh = soc.get('rpmh')
         if rpmh:
             out.append(f'\t\t.rpmh = {{ .cmd_db = {rpmh["cmd_db"]:#010x}, .cmd_db_size = {rpmh["cmd_db_size"]:#x}, '

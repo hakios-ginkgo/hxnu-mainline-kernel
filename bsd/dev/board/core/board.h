@@ -71,6 +71,7 @@ enum {
 	                                         * as redwood has it (bsd/dev/board/bluetooth/bt_wcn6750.c, bsd/dev/board/bluetooth/bt_host.c) */
 	DARWIN_HAS_CPUFREQ_SCMI = 1u << 16,     /* CPU performance queries via SCMI */
 	DARWIN_HAS_TOUCH_SYNAPTICS = 1u << 23,  /* a Synaptics TCM touch screen on SPI, wired as touch { } says (bsd/dev/board/input/synaptics.c) */
+	DARWIN_HAS_GPU_A610     = 1u << 25,     /* an Adreno 610 (no GMU, RPM GLINK); bsd/dev/board/gpu/adreno_a610.c */
 };
 
 /* how the panel's light is set (bsd/dev/board/video/backlight.c) */
@@ -239,6 +240,11 @@ struct darwin_board {
 		uint32_t ipa_memory, ipa_memory_size;   /* the IPA's image */
 		const char *ipa_firmware;       /* that image's file, without .mdt */
 	} modem;
+
+	/* RPM GLINK (soc: rpm-glink { }): message RAM and APCS IPC doorbell on SM6125 */
+	struct {
+		uint32_t msg_ram, msg_ram_size, ipc;
+	} rpm_glink;
 
 	/* RPMh (soc: rpmh { }): the command database the firmware left, and this system's sequencer */
 	struct {

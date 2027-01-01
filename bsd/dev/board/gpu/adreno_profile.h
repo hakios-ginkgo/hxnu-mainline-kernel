@@ -67,6 +67,12 @@ adreno_zap_memory(const struct darwin_board *board)
 	return board->soc != NULL && (strcmp(board->soc, "sm7325") == 0 || strcmp(board->soc, "sm7350") == 0) ? 0x8b71a000ull : 0;
 }
 
+static inline bool
+adreno_is_a610(const struct adreno_board_profile *p)
+{
+	return p != NULL && ((p->chip_id >> 16) == 0x0601u);
+}
+
 /* The profile of the board this kernel runs on; NULL when it has no GPU this driver knows. */
 static inline const struct adreno_board_profile *
 adreno_profile_for_board(void)
@@ -75,7 +81,8 @@ adreno_profile_for_board(void)
 	const struct darwin_board *board = darwin_board();
 	struct adreno_board_profile *p = &adreno_of_board;
 
-	if (!darwin_board_has(DARWIN_HAS_GPU_A660) || board->gpu.chip_id == 0 || board->gpu.speed_count == 0 ||
+	if (!(darwin_board_has(DARWIN_HAS_GPU_A660) || darwin_board_has(DARWIN_HAS_GPU_A610)) ||
+	    board->gpu.chip_id == 0 || board->gpu.speed_count == 0 ||
 	    board->gpu.speed_count > 6 || board->gpu.speed_bin_count > 8) {
 		return NULL;
 	}

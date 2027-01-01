@@ -190,6 +190,7 @@ struct gpu_block {
 };
 
 extern struct block adreno_smmu;
+extern uint32_t adreno_smmu_mask;
 
 bool adreno_smmu_layout(void);          /* the SMMU's registers are laid out as the SoC file says: asked before any of these */
 uint32_t adreno_smmu_context(const struct gpu_space *space);    /* where that context's registers are */
@@ -304,5 +305,18 @@ void adreno_queue_start(void);          /* the steps are over and the GPU is the
 void adreno_block_stop(void);
 /* What step 4 does when it finds the GPU block running: an earlier kernel's is stopped in the same way. */
 void adreno_stale_stop(void);
+
+/* ---- adreno_a610.c ---- */
+
+bool adreno_a610_step_outside(void);
+bool adreno_a610_step_fuses(void);
+bool adreno_a610_step_gpucc(void);
+bool adreno_a610_step_cx_power(void);
+bool adreno_a610_step_clocks(void);
+bool adreno_a610_step_core_power(void);
+bool adreno_a610_gx_on(void);
+void adreno_a610_stop(bool power_off);
+void adreno_a610_quiesce(void);
+uint32_t adreno_a610_core_mhz(void);
 
 #endif /* DARWIN_ADRENO_H */

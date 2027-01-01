@@ -125,7 +125,7 @@ adreno_step_core_space(void)
 {
 	const uint8_t *microcode;
 	uint64_t size = 0;
-	uint32_t stream1 = 1, private = 0;
+	uint32_t stream1 = adreno_is_a610(adreno_profile) ? 0 : 1, private = 0;
 	uint64_t kernels;
 
 	if (!adreno_cx_ready() || !adreno_is.core_on) {
@@ -142,8 +142,9 @@ adreno_step_core_space(void)
 	if (private) {
 		printf("adreno: gpu_private=1: the ring and the fences are the core's privileged accesses' alone\n");
 	}
-	announce("make the 3D core's memory: its ring, its microcode (fw/a660_sqe.fw), a page to try writing to");
-	microcode = adreno_image_file(adreno_profile ? adreno_profile->firmware_directory : "fw", "a660_sqe.fw", &size);
+	announce("make the 3D core's memory: its ring, its microcode, a page to try writing to");
+	microcode = adreno_image_file(adreno_profile ? adreno_profile->firmware_directory : "fw",
+	    adreno_is_a610(adreno_profile) ? "a630_sqe.fw" : "a660_sqe.fw", &size);
 	if (microcode == NULL || size < 8 || size > 0x40000 ||
 	    !adreno_block_new(&adreno_core_space, &core_ring, CORE_RING_ADDRESS, CORE_RING_SIZE, kernels) ||
 	    !adreno_block_new(&adreno_core_space, &core_sqe, CORE_SQE_ADDRESS, (uint32_t)size - 4, PTE_CORE | PTE_READ_ONLY) ||
@@ -327,36 +328,59 @@ adreno_step_core_start(void)
 	put64(&adreno_core, "uche_write_range_max", UCHE_WRITE_RANGE_MAX, 0x0001ffffffffffc0ull);
 	put64(&adreno_core, "uche_trap_base", UCHE_TRAP_BASE, 0x0001fffffffff000ull);
 	put64(&adreno_core, "uche_write_thru_base", UCHE_WRITE_THRU_BASE, 0x0001fffffffff000ull);
+	if (adreno_is_a610(adreno_profile)) {
+		put64(&adreno_core, "uche_gmem_range_min", UCHE_GMEM_RANGE_MIN, 0x00100000ull);
+		put64(&adreno_core, "uche_gmem_range_max", UCHE_GMEM_RANGE_MAX, 0x00100000ull + adreno_profile->gmem_bytes - 1);
+	}
 	put(&adreno_core, "uche_filter_cntl", UCHE_FILTER_CNTL, 0x804);
 	put(&adreno_core, "uche_cache_ways", UCHE_CACHE_WAYS, 0x4);
-	put(&adreno_core, "cp_roq_thresholds_2", CP_ROQ_THRESHOLDS_2, 0x02000140);
-	put(&adreno_core, "cp_roq_thresholds_1", CP_ROQ_THRESHOLDS_1, 0x8040362c);
-	put(&adreno_core, "cp_lpac_prog_fifo_size", CP_LPAC_PROG_FIFO_SIZE, 0x20);
-	put(&adreno_core, "cp_mem_pool_size", CP_MEM_POOL_SIZE, 128);
-	put(&adreno_core, "pc_dbg_eco_cntl", PC_DBG_ECO_CNTL, (adreno_profile ? adreno_profile->primitive_fifo : 0x00200000) | 0x200);
-	put(&adreno_core, "cp_ahb_cntl", CP_AHB_CNTL, 1);
-	/*
-	 * How textures in the GPU's own tiled and compressed layouts are laid out in memory (Linux's
-	 * a6xx_calc_ubwc_config, a6xx_set_ubwc_config for this GPU: highest bank bit 14, and the
-	 * rest as below); Mesa is told the same (darwin_gpu_parameter()).
-	 */
-	put(&adreno_core, "rb_nc_mode_cntl", GPU_WORD(0x8e08), 1u << 11 | 1u << 4 | 1u << 1);
-	put(&adreno_core, "tpl1_nc_mode_cntl", GPU_WORD(0xb604), 1u << 1);
-	put(&adreno_core, "sp_nc_mode_cntl", GPU_WORD(0xae02), 2u << 4 | 1u << 1);
-	put(&adreno_core, "uche_mode_cntl", GPU_WORD(0x0e01), 1u << 21);
-	put(&adreno_core, "rbbm_nc_mode_cntl", GPU_WORD(0x0534), 1);
-	put(&adreno_core, "rbbm_perfctr_cntl", RBBM_PERFCTR_CNTL, 1);
-	put(&adreno_core, "rbbm_interface_hang_int_cntl", RBBM_INTERFACE_HANG_INT_CNTL, 1u << 30 | (adreno_profile ? adreno_profile->hang_cycles : 0x1fffff));
-	put(&adreno_core, "uche_client_pf", UCHE_CLIENT_PF, 1u << 7 | 1);
-	/* a6xx_start: A642 uses the A660 dual queue / almost-full configuration. */
-	if (adreno_profile != NULL && adreno_profile->uche_cmdq_config != 0) {
-		put(&adreno_core, "uche_cmdq_config", GPU_WORD(0x0e3c), adreno_profile->uche_cmdq_config);
+	if (adreno_is_a610(adreno_profile)) {
+		put(&adreno_core, "rb_nc_mode_cntl", RB_NC_MODE_CNTL, 1u << 3 | 1);
+		put(&adreno_core, "tpl1_nc_mode_cntl", TPL1_NC_MODE_CNTL, 1u << 3 | 1);
+		put(&adreno_core, "sp_nc_mode_cntl", SP_NC_MODE_CNTL, 1u << 3 | 1);
+		put(&adreno_core, "uche_mode_cntl", UCHE_MODE_CNTL, 1u << 23);
+		put(&adreno_core, "rbbm_nc_mode_cntl", RBBM_NC_MODE_CNTL, 0);
+		put(&adreno_core, "cp_roq_thresholds_2", CP_ROQ_THRESHOLDS_2, 0x00800060);
+		put(&adreno_core, "cp_roq_thresholds_1", CP_ROQ_THRESHOLDS_1, 0x40201b16);
+		put(&adreno_core, "cp_mem_pool_size", CP_MEM_POOL_SIZE, 48);
+		put(&adreno_core, "pc_dbg_eco_cntl", PC_DBG_ECO_CNTL, 0x00080000);
+		put(&adreno_core, "cp_ahb_cntl", CP_AHB_CNTL, 1);
+		put(&adreno_core, "rbbm_perfctr_cntl", RBBM_PERFCTR_CNTL, 1);
+		put(&adreno_core, "cp_perfctr_cp_sel_0", CP_PERFCTR_CP_SEL_0, 0);
+		put(&adreno_core, "rbbm_interface_hang_int_cntl", RBBM_INTERFACE_HANG_INT_CNTL, 1u << 30 | 0x3ffff);
+		put(&adreno_core, "uche_client_pf", UCHE_CLIENT_PF, 1u << 7 | 1);
+	} else {
+		put(&adreno_core, "cp_roq_thresholds_2", CP_ROQ_THRESHOLDS_2, 0x02000140);
+		put(&adreno_core, "cp_roq_thresholds_1", CP_ROQ_THRESHOLDS_1, 0x8040362c);
+		put(&adreno_core, "cp_lpac_prog_fifo_size", CP_LPAC_PROG_FIFO_SIZE, 0x20);
+		put(&adreno_core, "cp_mem_pool_size", CP_MEM_POOL_SIZE, 128);
+		put(&adreno_core, "pc_dbg_eco_cntl", PC_DBG_ECO_CNTL,
+		    (adreno_profile ? adreno_profile->primitive_fifo : 0x00200000) | 0x200);
+		put(&adreno_core, "cp_ahb_cntl", CP_AHB_CNTL, 1);
+		/*
+		 * How textures in the GPU's own tiled and compressed layouts are laid out in memory (Linux's
+		 * a6xx_calc_ubwc_config, a6xx_set_ubwc_config for this GPU: highest bank bit 14, and the
+		 * rest as below); Mesa is told the same (darwin_gpu_parameter()).
+		 */
+		put(&adreno_core, "rb_nc_mode_cntl", GPU_WORD(0x8e08), 1u << 11 | 1u << 4 | 1u << 1);
+		put(&adreno_core, "tpl1_nc_mode_cntl", GPU_WORD(0xb604), 1u << 1);
+		put(&adreno_core, "sp_nc_mode_cntl", GPU_WORD(0xae02), 2u << 4 | 1u << 1);
+		put(&adreno_core, "uche_mode_cntl", GPU_WORD(0x0e01), 1u << 21);
+		put(&adreno_core, "rbbm_nc_mode_cntl", GPU_WORD(0x0534), 1);
+		put(&adreno_core, "rbbm_perfctr_cntl", RBBM_PERFCTR_CNTL, 1);
+		put(&adreno_core, "rbbm_interface_hang_int_cntl", RBBM_INTERFACE_HANG_INT_CNTL,
+		    1u << 30 | (adreno_profile ? adreno_profile->hang_cycles : 0x1fffff));
+		put(&adreno_core, "uche_client_pf", UCHE_CLIENT_PF, 1u << 7 | 1);
+		/* a6xx_start: A642 uses the A660 dual queue / almost-full configuration. */
+		if (adreno_profile != NULL && adreno_profile->uche_cmdq_config != 0) {
+			put(&adreno_core, "uche_cmdq_config", GPU_WORD(0x0e3c), adreno_profile->uche_cmdq_config);
+		}
+		core_protect();
+		put(&adreno_core, "cp_chicken_dbg", CP_CHICKEN_DBG, 1);
+		put(&adreno_core, "rbbm_gbif_client_qos_cntl", RBBM_GBIF_CLIENT_QOS_CNTL, 0);
+		put(&adreno_core, "cp_apriv_cntl", CP_APRIV_CNTL, 1u << 6 | 1u << 5 | 1u << 3 | 1u << 2 | 1u << 1);
+		put(&adreno_core, "rb_dbg_eco_cntl", RB_DBG_ECO_CNTL, 0x04100000);     /* Mesa's value for this GPU */
 	}
-	core_protect();
-	put(&adreno_core, "cp_chicken_dbg", CP_CHICKEN_DBG, 1);
-	put(&adreno_core, "rbbm_gbif_client_qos_cntl", RBBM_GBIF_CLIENT_QOS_CNTL, 0);
-	put(&adreno_core, "cp_apriv_cntl", CP_APRIV_CNTL, 1u << 6 | 1u << 5 | 1u << 3 | 1u << 2 | 1u << 1);
-	put(&adreno_core, "rb_dbg_eco_cntl", RB_DBG_ECO_CNTL, 0x04100000);     /* Mesa's value for this GPU */
 	/*
 	 * adreno_blind=1: the command processor is started with its microcode at an address where
 	 * nothing is. All it can do then is ask the SMMU for it, and the SMMU's record of the refusal
@@ -450,8 +474,13 @@ adreno_step_core_commands(void)
  * 64 bytes, in memory of ours; the framebuffer driver copies it to the panel.
  */
 #define TARGET_WIDTH            1080
-#define TARGET_HEIGHT           2400
+#define TARGET_HEIGHT           (adreno_is_a610(adreno_profile) ? 2340u : 2400u)
 #define TARGET_ROW              4352            /* 1088 pixels: the next multiple of 64 bytes */
+
+static const uint32_t gen1_magic[][2] = {
+	{ 0x9804, 0xf }, { 0x9805, 0 }, { 0xa0f8, 0 }, { 0xb600, 0 }, { 0x8600, 0 }, { 0xae03, 0 }, { 0xae00, 0 },
+	{ 0xbe04, 0 }, { 0x9600, 0 }, { 0x0e12, 0x10000000 }, { 0x8e01, 0x1 }, { 0x8e04, 0x04100000 },
+};
 
 static void
 ring_fill(uint32_t top, uint32_t bottom, uint32_t red, uint32_t green, uint32_t blue)
@@ -479,24 +508,30 @@ bool
 adreno_step_frame(void)
 {
 	const volatile uint8_t *pixel;
+	uint32_t height = TARGET_HEIGHT, mid = height / 2, last = height - 1;
 
 	if (!adreno_cx_ready() || !adreno_is.core_running) {
 		return false;
 	}
 	announce("make a picture's worth of memory for the 3D core (10 MB) and have it fill three bands of colour");
-	if (!adreno_block_new(&adreno_core_space, &core_target, CORE_TARGET_ADDRESS, TARGET_ROW * TARGET_HEIGHT, PTE_CORE)) {
+	if (!adreno_block_new(&adreno_core_space, &core_target, CORE_TARGET_ADDRESS, TARGET_ROW * height, PTE_CORE)) {
 		return false;
 	}
 	/* tables that the SMMU has in use have grown: it has not seen these addresses, so nothing stale to forget */
 	for (uint32_t i = 0; i < adreno_core_space.table_count; i++) {
 		adreno_to_memory((vm_offset_t)adreno_core_space.tables[i].table, 4096);
 	}
+	if (adreno_is_a610(adreno_profile)) {
+		for (unsigned i = 0; i < sizeof(gen1_magic) / sizeof(gen1_magic[0]); i++) {
+			adreno_ring_register(gen1_magic[i][0], gen1_magic[i][1]);
+		}
+	}
 	adreno_ring_command(CP_SET_MARKER, 1);
 	adreno_ring(12);                               /* "2D blits follow" */
-	adreno_ring_register(RB_CCU_CNTL, 0x10000004); /* Mesa's for this GPU when it draws straight into memory */
+	adreno_ring_register(RB_CCU_CNTL, adreno_is_a610(adreno_profile) ? (0x10000u >> 12 << 23) | 1 : 0x10000004);
 	ring_fill(0, 800, 255, 128, 0);         /* orange */
 	ring_fill(800, 1600, 255, 255, 255);
-	ring_fill(1600, TARGET_HEIGHT, 0, 128, 255);
+	ring_fill(1600, height, 0, 128, 255);
 	/*
 	 * What it has drawn out of its caches into memory. Each of the two events is followed by an
 	 * address and a word that the core writes there when it is done (Linux's a6xx_submit; Mesa's
@@ -524,15 +559,15 @@ adreno_step_frame(void)
 	pixel = (const volatile uint8_t *)core_target.memory;
 	step_say("the picture's first pixel is %02x %02x %02x %02x (blue green red alpha; told: 00 80 ff ff), one in "
 	    "the middle %02x %02x %02x %02x, one in the last row %02x %02x %02x %02x\n", pixel[0], pixel[1], pixel[2], pixel[3],
-	    pixel[1200 * TARGET_ROW + 2160], pixel[1200 * TARGET_ROW + 2161], pixel[1200 * TARGET_ROW + 2162],
-	    pixel[1200 * TARGET_ROW + 2163], pixel[2399 * TARGET_ROW + 4316], pixel[2399 * TARGET_ROW + 4317],
-	    pixel[2399 * TARGET_ROW + 4318], pixel[2399 * TARGET_ROW + 4319]);
-	if ((pixel[0] | pixel[1] | pixel[2]) == 0 || pixel[1200 * TARGET_ROW + 2160] == 0 || (pixel[2399 * TARGET_ROW + 4316] |
-	    pixel[2399 * TARGET_ROW + 4317] | pixel[2399 * TARGET_ROW + 4318]) == 0) {
+	    pixel[mid * TARGET_ROW + 2160], pixel[mid * TARGET_ROW + 2161], pixel[mid * TARGET_ROW + 2162],
+	    pixel[mid * TARGET_ROW + 2163], pixel[last * TARGET_ROW + 4316], pixel[last * TARGET_ROW + 4317],
+	    pixel[last * TARGET_ROW + 4318], pixel[last * TARGET_ROW + 4319]);
+	if ((pixel[0] | pixel[1] | pixel[2]) == 0 || pixel[mid * TARGET_ROW + 2160] == 0 || (pixel[last * TARGET_ROW + 4316] |
+	    pixel[last * TARGET_ROW + 4317] | pixel[last * TARGET_ROW + 4318]) == 0) {
 		step_say("the picture is not what the 3D core was told to draw\n");
 		return false;
 	}
-	MiniIOMobileFramebufferShow((const uint8_t *)core_target.memory, TARGET_WIDTH, TARGET_HEIGHT, TARGET_ROW);
+	MiniIOMobileFramebufferShow((const uint8_t *)core_target.memory, TARGET_WIDTH, height, TARGET_ROW);
 	step_say("A PICTURE DRAWN BY THE GPU IS ON THE PANEL: orange, white, blue from the top\n");
 	return true;
 }

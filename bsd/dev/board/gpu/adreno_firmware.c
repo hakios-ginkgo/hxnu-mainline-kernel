@@ -133,6 +133,15 @@ adreno_image_is_there(const char *directory, const char *name)
  * ("creates SHM bridges on behalf of Linux"), and that TrustZone protects the memory while it
  * works: so it is not touched again here, and never freed.
  */
+static const char *
+zap_file(bool header)
+{
+	if (adreno_is_a610(adreno_profile)) {
+		return header ? "a610_zap.mdt" : "a610_zap.b02";
+	}
+	return header ? "a660_zap.mdt" : "a660_zap.b02";
+}
+
 /* The zap shader's header in a page of ours, as TrustZone wants it; where that page is in physical memory. */
 static bool
 zap_header(uint64_t *phys)
@@ -142,7 +151,7 @@ zap_header(uint64_t *phys)
 	uint64_t size = 0;
 	uint32_t segments, hashes;
 
-	header = adreno_image_file(adreno_profile ? adreno_profile->firmware_directory : "fw", "a660_zap.mdt", &size);
+	header = adreno_image_file(adreno_profile ? adreno_profile->firmware_directory : "fw", zap_file(true), &size);
 	if (header == NULL) {
 		return false;
 	}
@@ -227,6 +236,9 @@ adreno_zap_unload(void)
 {
 	uint64_t answer = ~0ull;
 
+	if (adreno_is_a610(adreno_profile)) {
+		return false;
+	}
 	return scm("to give up the zap shader", SCM_64 | SCM_SIP | SCM_PAS_SHUTDOWN, SCM_ONE_VALUE, PAS_GPU, 0, 0, &answer) == 0 &&
 	       answer == 0;
 }
@@ -241,10 +253,12 @@ adreno_step_zap_load(void)
 	if (!adreno_cx_ready() || !adreno_is.core_on) {
 		return false;
 	}
-	announce("ask TrustZone to give up a zap shader that a kernel before this one may have left");
-	step_say("%s\n", adreno_zap_unload() ? "TrustZone has given up what it had (it says so with none, too)" :
-	    "TRUSTZONE DOES NOT GIVE IT UP: the next answers tell whether it keeps one");
-	segment = adreno_image_file(adreno_profile ? adreno_profile->firmware_directory : "fw", "a660_zap.b02", &size);
+	if (!adreno_is_a610(adreno_profile)) {
+		announce("ask TrustZone to give up a zap shader that a kernel before this one may have left");
+		step_say("%s\n", adreno_zap_unload() ? "TrustZone has given up what it had (it says so with none, too)" :
+		    "TRUSTZONE DOES NOT GIVE IT UP: the next answers tell whether it keeps one");
+	}
+	segment = adreno_image_file(adreno_profile ? adreno_profile->firmware_directory : "fw", zap_file(false), &size);
 	if (segment == NULL || size == 0 || size > 0x1000) {
 		return false;
 	}

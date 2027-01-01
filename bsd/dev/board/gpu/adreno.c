@@ -136,6 +136,10 @@ adreno_block_stop(void)
 
 	bringup.step = 0;
 	bringup.new_from = ~0u;
+	if (adreno_is_a610(adreno_profile)) {
+		adreno_a610_stop(power_off);
+		return;
+	}
 	if (adreno_is.core_running && adreno_is.core_on && !adreno_is.core_lost) {
 		/* (what the core looks like when it is given back: a GMU that then does not answer may have its reasons here) */
 		step_say("the 3D core before it is stopped: status %#x, interrupts %#x, ring read up to %u of %u; the GMU "
@@ -187,6 +191,10 @@ darwin_adreno_quiesce(void)
 	if (adreno_is.cx_off) {
 		return;
 	}
+	if (adreno_is_a610(adreno_profile)) {
+		adreno_a610_quiesce();
+		return;
+	}
 	if (adreno_is.gmu_running) {
 		wr(adreno_gmu.base + GMU_CM3_SYSRESET, 1);
 		adreno_is.gmu_running = false;
@@ -210,10 +218,22 @@ darwin_adreno_quiesce(void)
 
 /* ---- all of it together ---------------------------------------------------------------------------- */
 
+static bool
+step_ok(void)
+{
+	return true;
+}
+
 static bool(*const steps[])(void) = {
 	adreno_step_outside, adreno_step_fuses, adreno_step_gpucc, adreno_step_cx_power, adreno_step_clocks, adreno_step_first_words, adreno_step_rscc, adreno_step_smmu,
 	adreno_step_smmu_context, adreno_step_gmu_memory, adreno_step_trustzone, adreno_step_zap_signature, adreno_step_gmu_space, adreno_step_gmu_firmware,
 	adreno_step_gmu_start, adreno_step_gmu_queues, adreno_step_core_power, adreno_step_core_space, adreno_step_zap_load, adreno_step_core_start, adreno_step_core_commands,
+	adreno_step_frame,
+};
+static bool(*const steps_a610[])(void) = {
+	adreno_a610_step_outside, adreno_a610_step_fuses, adreno_a610_step_gpucc, adreno_a610_step_cx_power, adreno_a610_step_clocks, step_ok, step_ok, adreno_step_smmu,
+	adreno_step_smmu_context, step_ok, adreno_step_trustzone, adreno_step_zap_signature, step_ok, step_ok,
+	step_ok, step_ok, adreno_a610_step_core_power, adreno_step_core_space, adreno_step_zap_load, adreno_step_core_start, adreno_step_core_commands,
 	adreno_step_frame,
 };
 #define STEPS                   ((uint32_t)(sizeof(steps) / sizeof(steps[0])))
@@ -268,7 +288,11 @@ darwin_adreno_minute(void)
 static bool
 start_by_itself(void)
 {
-	static const char *const files[] = { "a660_gmu.bin", "a660_sqe.fw", "a660_zap.mdt", "a660_zap.b02" };
+	static const char *const files_a660[] = { "a660_gmu.bin", "a660_sqe.fw", "a660_zap.mdt", "a660_zap.b02" };
+	static const char *const files_a610[] = { "a630_sqe.fw", "a610_zap.mdt", "a610_zap.b02" };
+	const char *const *files = adreno_is_a610(adreno_profile) ? files_a610 : files_a660;
+	unsigned count = adreno_is_a610(adreno_profile) ? (unsigned)(sizeof(files_a610) / sizeof(files_a610[0])) :
+	    (unsigned)(sizeof(files_a660) / sizeof(files_a660[0]));
 	/* where the steps read it from: the profile's firmware directory (gpu { } firmware) */
 	const char *directory = adreno_profile ? adreno_profile->firmware_directory : "fw";
 	const char *missing = NULL;
@@ -277,7 +301,7 @@ start_by_itself(void)
 		printf("adreno: THE GPU IS NOT STARTED: this board has no GPU profile\n");
 		return false;
 	}
-	for (unsigned i = 0; i < sizeof(files) / sizeof(files[0]) && missing == NULL; i++) {
+	for (unsigned i = 0; i < count && missing == NULL; i++) {
 		if (!adreno_image_is_there(directory, files[i])) {
 			missing = files[i];
 		}
@@ -305,6 +329,21 @@ blocks_of_board(void)
 {
 	const struct darwin_board *board = darwin_board();
 
+	if (adreno_is_a610(adreno_profile)) {
+		if (board == NULL || board->adreno.gpu == 0 || board->adreno.gpucc == 0 || board->adreno.smmu == 0 ||
+		    board->adreno.qfprom == 0 || board->clocks.gcc == 0 || board->rpm_glink.msg_ram == 0) {
+			return false;
+		}
+		adreno_gcc.phys = board->clocks.gcc;
+		adreno_qfprom.phys = board->adreno.qfprom;
+		adreno_gpucc.phys = board->adreno.gpucc;
+		adreno_core.phys = board->adreno.gpu;
+		adreno_gbif.phys = board->adreno.gpu + 4 * 0x3c00;
+		adreno_smmu.phys = board->adreno.smmu;
+		adreno_smmu.size = 0x10000;
+		tsens.phys = board->adreno.tsens;
+		return true;
+	}
 	if (board == NULL || board->adreno.gpu == 0 || board->adreno.gmu == 0 || board->adreno.gpucc == 0 ||
 	    board->adreno.cx_misc == 0 || board->adreno.rscc == 0 || board->adreno.smmu == 0 || board->adreno.pdc == 0 ||
 	    board->adreno.qfprom == 0 || board->clocks.gcc == 0 || board->rpmh.cmd_db == 0 || board->rpmh.cmd_db_size == 0) {
@@ -333,19 +372,19 @@ darwin_adreno_init(void)
 		"the GMU's address space", "the GMU's firmware", "the GMU's start", "the GMU's message queues", "the 3D core's power",
 		"the 3D core's address space", "the zap shader", "the 3D core's start", "the 3D core's first commands", "a frame"
 	};
-	uint32_t only = 0, done = 0, failed = 0, keep = 0;
+	uint32_t only = 0, done = 0, failed = 0, keep = 0, selftest = 0;
 	bool by_itself = false;
 
-	if (!darwin_board_has(DARWIN_HAS_GPU_A660)) {
+	if (!darwin_board_has(DARWIN_HAS_GPU_A660) && !darwin_board_has(DARWIN_HAS_GPU_A610)) {
 		return;                 /* no Adreno on this board: nothing to say */
 	}
 	adreno_profile = adreno_profile_for_board();
 	if (adreno_profile == NULL) {
-		printf("adreno: disabled: the board lists \"gpu-a660\" but its board.dts has no usable gpu { } section\n");
+		printf("adreno: disabled: the board lists a GPU feature but its board.dts has no usable gpu { } section\n");
 		return;
 	}
 	if (!blocks_of_board()) {
-		printf("adreno: disabled: the SoC file does not say where the GPU's blocks are (adreno { }, clocks { }, rpmh { })\n");
+		printf("adreno: disabled: the SoC file does not say where the GPU's blocks are (adreno { }, clocks { }, rpm)\n");
 		adreno_profile = NULL;
 		return;
 	}
@@ -364,8 +403,11 @@ darwin_adreno_init(void)
 			return;
 		}
 		by_itself = true;
-		last_step = 21;
-		skip_steps = 1u << 10 | 1u << 11 | 1u << 12;
+		PE_parse_boot_argn("a610_selftest", &selftest, sizeof(selftest));
+		last_step = (adreno_is_a610(adreno_profile) && selftest) ? 22 : 21;
+		skip_steps = adreno_is_a610(adreno_profile) ?
+		    (1u << 6 | 1u << 7 | 1u << 10 | 1u << 11 | 1u << 12 | 1u << 13 | 1u << 14 | 1u << 15 | 1u << 16) :
+		    (1u << 10 | 1u << 11 | 1u << 12);
 		bringup.pause_ms = 0;
 		watch_seconds = 0;
 		keep = 1;
@@ -389,7 +431,7 @@ darwin_adreno_init(void)
 
 	printf("adreno: steps up to %u, without those in mask %#x; step %u is the new one and waits %u ms %s\n", last_step,
 	    skip_steps, bringup.new_from, bringup.pause_ms, bringup.fine ? "before every access" : "after each announcement");
-	done = bringup_run(steps, last_step, skip_steps, &failed);
+	done = bringup_run(adreno_is_a610(adreno_profile) ? steps_a610 : steps, last_step, skip_steps, &failed);
 	PE_parse_boot_argn("adreno_keep", &keep, sizeof(keep));
 	if (keep) {
 		if (done >= 21 && failed == 0 && adreno_is.core_running) {        /* (step 22 asked for and failed: a core not to be kept) */

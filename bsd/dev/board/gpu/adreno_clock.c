@@ -179,11 +179,13 @@ adreno_step_gpucc(void)
 bool
 adreno_gpucc_answers(void)
 {
+	uint32_t cfg_cbcr = adreno_is_a610(adreno_profile) ? GCC_A610_CFG_AHB_CBCR : GCC_GPU_CFG_AHB_CBCR;
+
 	need(&adreno_gcc);
 	need(&adreno_gpucc);
-	if (rd(adreno_gcc.base + GCC_GPU_CFG_AHB_CBCR) & CBCR_OFF) {
+	if (rd(adreno_gcc.base + cfg_cbcr) & CBCR_OFF) {
 		step_say("the GPU clock controller's registers have no clock (gcc gpu_cfg_ahb %#x): step 3\n",
-		    rd(adreno_gcc.base + GCC_GPU_CFG_AHB_CBCR));
+		    rd(adreno_gcc.base + cfg_cbcr));
 		return false;
 	}
 	return true;
@@ -192,6 +194,9 @@ adreno_gpucc_answers(void)
 static bool
 cx_is_on(void)
 {
+	if (adreno_is_a610(adreno_profile)) {
+		return (rd(adreno_gpucc.base + GPUCC_CX_GDSCR) & GDSC_POWER_ON) != 0;
+	}
 	return (rd(adreno_gpucc.base + GPUCC_CX_GDSCR) | rd(adreno_gpucc.base + GPUCC_CX_HW_CTRL)) & GDSC_POWER_ON;
 }
 
@@ -535,10 +540,16 @@ adreno_cx_ready(void)
 	if (!adreno_gpucc_answers()) {
 		return false;
 	}
+	if (!cx_is_on()) {
+		step_say("needs CX on (it is off): step 4\n");
+		return false;
+	}
+	if (adreno_is_a610(adreno_profile)) {
+		return (rd(adreno_gpucc.base + GPUCC_AHB_CBCR) & (CBCR_ENABLE | CBCR_OFF)) == CBCR_ENABLE;
+	}
 	gmu_clock = rd(adreno_gpucc.base + GPUCC_CX_GMU_CBCR);
-	if (!cx_is_on() || (gmu_clock & (CBCR_ENABLE | CBCR_OFF)) != CBCR_ENABLE) {
-		step_say("needs CX on (it is %s) and the GMU's clock running (cx_gmu %#x): steps 4 and 5\n",
-		    cx_is_on() ? "on" : "off", gmu_clock);
+	if ((gmu_clock & (CBCR_ENABLE | CBCR_OFF)) != CBCR_ENABLE) {
+		step_say("needs CX on (it is on) and the GMU's clock running (cx_gmu %#x): steps 4 and 5\n", gmu_clock);
 		return false;
 	}
 	if (adreno_profile != NULL && adreno_profile->gcc_debug_gpucc == 0) {
