@@ -25,11 +25,16 @@
 #define GENERIC_PSCI_SMP                  1 /* more cores are started through PSCI, see osfmk/arm64/psci_smp.c */
 
 /*
- * The cores this kernel really runs on (Cortex-A55/A78, QEMU cortex-a76) are
- * ARMv8.2: they set PSTATE.PAN on every exception entry, so the kernel must
- * know to lift it around user memory accesses.
+ * ARMv8.1 PAN (Privileged Access Never): standard ARMv8.2 cores (Cortex-A55/A78, QEMU)
+ * set PSTATE.PAN on every exception entry so the kernel must lift it around copyio.
+ * ARMv8.0 cores (e.g. Kryo 260, built with -D__ARM_NO_LSE__=1) lack FEAT_PAN; leaving
+ * this enabled makes every copyin/copyout trap multiple times into sleh_synchronous.
  */
+#if defined(__ARM_NO_LSE__)
+#define __ARM_PAN_AVAILABLE__     0
+#else
 #define __ARM_PAN_AVAILABLE__     1
+#endif
 
 #define __ARM_ARCH__              8
 #define __ARM_VMSA__              8
