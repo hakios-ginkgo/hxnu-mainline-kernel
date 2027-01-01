@@ -222,6 +222,24 @@ another_soc(void)
 	CHECK(epss.elsewhere == 0, "%u accesses where nothing of the block is", epss.elsewhere);
 }
 
+/* MT=0 multi-cluster MPIDRs (0x0..0x3 cluster 0, 0x100..0x103 cluster 1): Aff1 selects the domain, not a linear core */
+static void
+clustered_mpidrs(void)
+{
+	static const uint32_t mpidrs[7] = { 0x100, 0x101, 0x3, 0x102, 0x2, 0x103, 0x1 };
+
+	for (unsigned i = 0; i < 7; i++) {
+		fake_phys_ids[i] = mpidrs[i];
+	}
+	fake_phys_ids_set = true;
+	phone("phone-keys", 7);
+	boot_args = "cpufreq=1 cpu_gov=0";
+	darwin_cpufreq_init();
+	CHECK(epss.wanted[0] == 7 && epss.wanted[1] == 8, "both clusters raised: rows %u %u", epss.wanted[0], epss.wanted[1]);
+	CHECK(logged("group 0 (3 of our cores)") && logged("group 1 (4 of our cores)"), "three little and four big: %s", log_text);
+	CHECK(epss.elsewhere == 0, "%u accesses where nothing of the block is", epss.elsewhere);
+}
+
 /* each group's rows' core counts said, and rows of count 1 (Linux's turbo rows) named as such; nothing else changes */
 static void
 core_counts_said(void)
@@ -645,6 +663,7 @@ main(int argc, char **argv)
 {
 	static const struct { const char *name; void (*run)(void); } scenarios[] = {
 		{ "every_group", every_group }, { "one_core", one_core }, { "some_cores", some_cores }, { "another_soc", another_soc },
+		{ "clustered_mpidrs", clustered_mpidrs },
 		{ "not_in_charge", not_in_charge }, { "core_counts_said", core_counts_said }, { "odd_tables", odd_tables }, { "off_by_default", off_by_default }, { "not_listed", not_listed },
 		{ "unknown_board", unknown_board }, { "governor_starts", governor_starts }, { "governor_row_past_the_table", governor_row_past_the_table },
 		{ "governor_goes_down_slowly", governor_goes_down_slowly }, { "governor_goes_up_at_once", governor_goes_up_at_once },

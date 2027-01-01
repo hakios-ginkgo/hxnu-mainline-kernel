@@ -100,12 +100,22 @@ loop_speed(void)
 }
 
 /*
- * The group of the core with that number in its MPIDR (the device tree's "reg": the number is the second
- * field), by the board's data; -1 for a core the board's groups do not reach.
+ * The group of the core with that MPIDR ("reg" in the device tree). On MT=1 chips (0x000, 0x100,
+ * ...) Aff0 is zero and Aff1 holds the core's linear index, which the board's domain_cores table
+ * maps to a group. On MT=0 multi-cluster chips (0x0..0x3, 0x100..0x103), Aff0 is non-zero and
+ * Aff1 is already the cluster / domain number.
  */
 static int
 domain_of(uint32_t phys_id)
 {
+	const ml_topology_info_t *topology = ml_get_topology_info();
+
+	for (unsigned int i = 0; i < topology->num_cpus; i++) {
+		if ((topology->cpus[i].phys_id & 0xff) != 0) {
+			const unsigned cluster = (phys_id >> 8) & 0xff;
+			return cluster < darwin_board_cpu_groups() ? (int)cluster : -1;
+		}
+	}
 	return darwin_board_cpu_group_of((phys_id >> 8) & 0xff);
 }
 

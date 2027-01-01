@@ -865,6 +865,8 @@ unsigned fake_delay_divisor = 1;
 /* ---- the cores ---------------------------------------------------------------------------------- */
 
 unsigned fake_cores = 1, fake_core, fake_small_cores;
+bool fake_phys_ids_set;
+uint32_t fake_phys_ids[MAX_CPUS];
 
 const ml_topology_info_t *
 ml_get_topology_info(void)
@@ -873,7 +875,7 @@ ml_get_topology_info(void)
 
 	topology.num_cpus = fake_cores > MAX_CPUS ? MAX_CPUS : fake_cores;
 	for (unsigned i = 0; i < topology.num_cpus; i++) {
-		topology.cpus[i].phys_id = i << 8;
+		topology.cpus[i].phys_id = fake_phys_ids_set ? fake_phys_ids[i] : (i << 8);
 		topology.cpus[i].l2_access_penalty = (fake_small_cores >> i) & 1;
 	}
 	return &topology;

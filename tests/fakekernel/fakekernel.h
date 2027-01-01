@@ -419,6 +419,8 @@ bool ml_cpu_idle_time(int cpu_id, uint64_t *idle);
 extern unsigned fake_cores;             /* how many cores the kernel has (1) */
 extern unsigned fake_core;              /* the core "this" code runs on (0) */
 extern unsigned fake_small_cores;       /* the cores with an L2 access penalty, the small ones, by number (none) */
+extern bool fake_phys_ids_set;          /* when true, topology.cpus[i].phys_id uses fake_phys_ids[i] */
+extern uint32_t fake_phys_ids[MAX_CPUS];
 extern bool fake_idle_kept;             /* ml_cpu_idle_time() answers (false: it does not, as no core is said idle) */
 extern volatile unsigned fake_busy_pct[MAX_CPUS];  /* ... and each core is that busy from the moment it is set */
 extern uint32_t fake_recommended_cores; /* the cores the scheduler was last told to prefer (all) */
