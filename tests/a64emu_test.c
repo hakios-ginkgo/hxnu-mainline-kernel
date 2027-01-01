@@ -22,6 +22,9 @@ static task_t current_task(void) { return NULL; }
 static int task_pid(task_t task) { (void)task; return 42; }
 #define os_atomic_inc_orig(pointer, order)      __atomic_fetch_add((pointer), 1, __ATOMIC_RELAXED)
 #define __builtin_arm_dmb(what)                 ((void)(what), __sync_synchronize())
+#define LCK_ATTR_NULL                           NULL
+#define lck_mtx_init(l, g, a)                   ((void)(l), (void)(g), (void)(a))
+#define STARTUP(a, b, fn)                       static void __attribute__((constructor)) _ctor_##fn(void) { fn(); }
 
 /* ---- the program's memory ---------------------------------------------------------------------------------------- */
 
@@ -665,6 +668,155 @@ jit_rewrite(void)
 	jit_mode = -1;
 }
 
+static void
+fp16_ops(void)
+{
+	uint16_t v[8];
+
+	/* QuartzCore crash site: fmov h1, #1.0 ; fcmp h0, h1 */
+	thread_at(0x1eee1001u); /* fmov h1, #1.0 */
+	CHECK(trap() && PC == CODE + 4, "fmov h1, #1.0");
+	CHECK(fp16_reg_get(&context, 1, 0) == 0x3c00u, "h1 == 1.0 (0x%04x)", fp16_reg_get(&context, 1, 0));
+
+	/* fcmp h0, h1: 0.5 < 1.0 -> N=1 (0x80000000), 1.0 == 1.0 -> ZC (0x60000000), NaN -> CV (0x30000000) */
+	fp16_reg_set_scalar(&context, 0, 0x3800u); /* 0.5 */
+	poke32(CODE, 0x1ee12000u); /* fcmp h0, h1 */
+	PC = CODE;
+	CHECK(trap() && (get_saved_state_cpsr(&context.ss) >> 28) == 0x8u, "fcmp 0.5 < 1.0: nzcv=0x%x",
+	    get_saved_state_cpsr(&context.ss) >> 28);
+
+	fp16_reg_set_scalar(&context, 0, 0x3c00u); /* 1.0 */
+	PC = CODE;
+	CHECK(trap() && (get_saved_state_cpsr(&context.ss) >> 28) == 0x6u, "fcmp 1.0 == 1.0: nzcv=0x%x",
+	    get_saved_state_cpsr(&context.ss) >> 28);
+
+	fp16_reg_set_scalar(&context, 0, 0x7e00u); /* NaN */
+	PC = CODE;
+	CHECK(trap() && (get_saved_state_cpsr(&context.ss) >> 28) == 0x3u, "fcmp NaN: nzcv=0x%x",
+	    get_saved_state_cpsr(&context.ss) >> 28);
+
+	/* fadd/fmul/fdiv/fsub/fmadd scalar */
+	fp16_reg_set_scalar(&context, 1, 0x4000u); /* 2.0 */
+	fp16_reg_set_scalar(&context, 2, 0x4200u); /* 3.0 */
+	fp16_reg_set_scalar(&context, 3, 0x3c00u); /* 1.0 */
+	poke32(CODE, 0x1ee22820u); /* fadd h0, h1, h2 -> 5.0 (0x4500) */
+	PC = CODE;
+	CHECK(trap() && fp16_reg_get(&context, 0, 0) == 0x4500u, "fadd 2+3=5 (0x%04x)", fp16_reg_get(&context, 0, 0));
+
+	poke32(CODE, 0x1fc20c20u); /* fmadd h0, h1, h2, h3 -> 2*3+1=7.0 (0x4700) */
+	PC = CODE;
+	CHECK(trap() && fp16_reg_get(&context, 0, 0) == 0x4700u, "fmadd 2*3+1=7 (0x%04x)", fp16_reg_get(&context, 0, 0));
+
+	poke32(CODE, 0x1ee11840u); /* fdiv h0, h2, h1 -> 3/2=1.5 (0x3e00) */
+	PC = CODE;
+	CHECK(trap() && fp16_reg_get(&context, 0, 0) == 0x3e00u, "fdiv 3/2=1.5 (0x%04x)", fp16_reg_get(&context, 0, 0));
+
+	/* scvtf h0, w1 ; fcvtzs w0, h0 */
+	X(1) = (uint64_t)(uint32_t)-7;
+	poke32(CODE, 0x1ee20020u); /* scvtf h0, w1 -> -7.0 (0xc700) */
+	PC = CODE;
+	CHECK(trap() && fp16_reg_get(&context, 0, 0) == 0xc700u, "scvtf -7 -> 0x%04x", fp16_reg_get(&context, 0, 0));
+
+	poke32(CODE, 0x1ef80000u); /* fcvtzs w0, h0 -> -7 */
+	PC = CODE;
+	CHECK(trap() && X(0) == 0xfffffff9u, "fcvtzs -7 -> 0x%llx", (unsigned long long)X(0));
+
+	/* AdvSIMD fadd v0.4h, v1.4h, v2.4h ; fmls h0, h1, v2.h[3] */
+	uint16_t a4[8] = { 0x3c00u, 0x4000u, 0x4200u, 0x4400u, 0, 0, 0, 0 }; /* 1,2,3,4 */
+	uint16_t b4[8] = { 0x3c00u, 0x3c00u, 0x3c00u, 0x3c00u, 0, 0, 0, 0 }; /* 1,1,1,1 */
+	fp16_vec_set(&context, 1, a4, false);
+	fp16_vec_set(&context, 2, b4, false);
+	poke32(CODE, 0x0e421420u); /* fadd v0.4h, v1.4h, v2.4h -> 2,3,4,5 */
+	PC = CODE;
+	CHECK(trap(), "vec fadd.4h");
+	fp16_vec_get(&context, 0, v);
+	CHECK(v[0] == 0x4000u && v[1] == 0x4200u && v[2] == 0x4400u && v[3] == 0x4500u,
+	    "vec fadd.4h vals: %x %x %x %x", v[0], v[1], v[2], v[3]);
+
+	/* AdvSIMD 2-reg misc FP16 (!s0 ops: fneg, fabs, fcmeq #0, fcmgt #0, fcmlt #0) + fmaxv */
+	uint16_t m4[8] = { 0xbc00u, 0x0000u, 0x4000u, 0x8000u, 0, 0, 0, 0 }; /* -1.0, +0.0, 2.0, -0.0 */
+	fp16_vec_set(&context, 1, m4, false);
+	poke32(CODE, 0x2ef8f820u); /* fneg v0.4h, v1.4h */
+	PC = CODE;
+	CHECK(trap(), "vec fneg.4h");
+	fp16_vec_get(&context, 0, v);
+	CHECK(v[0] == 0x3c00u && v[1] == 0x8000u && v[2] == 0xc000u && v[3] == 0x0000u,
+	    "vec fneg.4h vals: %x %x %x %x", v[0], v[1], v[2], v[3]);
+
+	poke32(CODE, 0x0ef8f820u); /* fabs v0.4h, v1.4h */
+	PC = CODE;
+	CHECK(trap(), "vec fabs.4h");
+	fp16_vec_get(&context, 0, v);
+	CHECK(v[0] == 0x3c00u && v[1] == 0x0000u && v[2] == 0x4000u && v[3] == 0x0000u,
+	    "vec fabs.4h vals: %x %x %x %x", v[0], v[1], v[2], v[3]);
+
+	poke32(CODE, 0x0ef8d820u); /* fcmeq v0.4h, v1.4h, #0.0 */
+	PC = CODE;
+	CHECK(trap(), "vec fcmeq #0");
+	fp16_vec_get(&context, 0, v);
+	CHECK(v[0] == 0x0000u && v[1] == 0xffffu && v[2] == 0x0000u && v[3] == 0xffffu,
+	    "vec fcmeq #0 vals: %x %x %x %x", v[0], v[1], v[2], v[3]);
+
+	poke32(CODE, 0x0ef8e820u); /* fcmlt v0.4h, v1.4h, #0.0 */
+	PC = CODE;
+	CHECK(trap(), "vec fcmlt #0");
+	fp16_vec_get(&context, 0, v);
+	CHECK(v[0] == 0xffffu && v[1] == 0x0000u && v[2] == 0x0000u && v[3] == 0x0000u,
+	    "vec fcmlt #0 vals: %x %x %x %x", v[0], v[1], v[2], v[3]);
+
+	poke32(CODE, 0x0e30f820u); /* fmaxv h0, v1.4h -> 2.0 (0x4000) */
+	PC = CODE;
+	CHECK(trap() && fp16_reg_get(&context, 0, 0) == 0x4000u, "fmaxv -> 0x%04x", fp16_reg_get(&context, 0, 0));
+
+	/* Scalar AdvSIMD fcmeq h0, h1, #0.0 */
+	fp16_reg_set_scalar(&context, 1, 0x8000u); /* -0.0 */
+	poke32(CODE, 0x5ef8d820u); /* fcmeq h0, h1, #0.0 */
+	PC = CODE;
+	CHECK(trap() && fp16_reg_get(&context, 0, 0) == 0xffffu, "scalar fcmeq -0.0 == 0 -> 0x%04x",
+	    fp16_reg_get(&context, 0, 0));
+
+	/* ARMv8.0 fcvt s0, h1 must NOT be hijacked */
+	poke32(CODE, 0x1ee24020u); /* fcvt s0, h1 */
+	PC = CODE;
+	CHECK(!trap(), "fcvt s0, h1 left to hardware");
+}
+
+static void
+lse_and_rcpc_ops(void)
+{
+	/* CAS w1, w2, [x0] hit and miss */
+	poke32(DATA, 0x12345678u);
+	X(0) = DATA; X(1) = 0x12345678u; X(2) = 0xdeadbeefu;
+	poke32(CODE, 0x88a17c02u); /* cas w1, w2, [x0] */
+	PC = CODE;
+	CHECK(trap() && X(1) == 0x12345678u && peek32(DATA) == 0xdeadbeefu, "cas32 hit");
+
+	X(1) = 0x11111111u; X(2) = 0x22222222u;
+	PC = CODE;
+	CHECK(trap() && X(1) == 0xdeadbeefu && peek32(DATA) == 0xdeadbeefu, "cas32 miss");
+
+	/* LDADDAL x1, x2, [x0] */
+	poke64(DATA, 100);
+	X(0) = DATA; X(1) = 42; X(2) = 0;
+	poke32(CODE, 0xf8e10002u); /* ldaddal x1, x2, [x0] */
+	PC = CODE;
+	CHECK(trap() && X(2) == 100 && peek64(DATA) == 142, "ldaddal64");
+
+	/* SWPB w1, w2, [x0] */
+	poke32(DATA, 0x000000a5u);
+	X(0) = DATA; X(1) = 0x5au; X(2) = 0;
+	poke32(CODE, 0x38218002u); /* swpb w1, w2, [x0] */
+	PC = CODE;
+	CHECK(trap() && X(2) == 0xa5u && (peek32(DATA) & 0xffu) == 0x5au, "swpb");
+
+	/* LDAPR x8, [x0] */
+	poke64(DATA, 0x0102030405060708ull);
+	X(0) = DATA; X(8) = 0;
+	poke32(CODE, 0xf8bfc008u); /* ldapr x8, [x0] */
+	PC = CODE;
+	CHECK(trap() && X(8) == 0x0102030405060708ull, "ldapr64");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -672,7 +824,8 @@ main(int argc, char **argv)
 		{ "acquire_load_whole", acquire_load_whole }, { "ldraa_load_whole", ldraa_load_whole },
 		{ "release_store_whole", release_store_whole }, { "unaligned_and_bad", unaligned_and_bad },
 		{ "pac_unallocated_left", pac_unallocated_left }, { "each_instruction", each_instruction },
-		{ "execute_only", execute_only }, { "jit_rewrite", jit_rewrite },
+		{ "execute_only", execute_only }, { "jit_rewrite", jit_rewrite }, { "fp16_ops", fp16_ops },
+		{ "lse_and_rcpc_ops", lse_and_rcpc_ops },
 #if defined(__aarch64__)
 		{ "against_the_processor", against_the_processor },
 #endif

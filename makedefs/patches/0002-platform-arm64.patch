@@ -1969,6 +1969,22 @@ diff --git a/osfmk/arm64/locore.s b/osfmk/arm64/locore.s
  	mov 	x0, sp								// x0 = &pcb
  	// Loads authed $x0->ss_64.pc into x1 and $x0->ss_64.cpsr into w2
  	AUTH_THREAD_STATE_IN_X0	x20, x21, x22, x23, x24, x25, el0_state_allowed=1
+@@ -2038,6 +2213,7 @@ Lno_gcr_mask_el0_reset:
+ 	// If sync_on_cswitch and ERET is not a CSE, issue an ISB now. Unconditionally clear the
+ 	// sync_on_cswitch flag.
+ 	mrs		x1, TPIDR_EL1
++	cbz		x1, Lskip_sync_on_cswitch
+ 	ldr		x1, [x1, ACT_CPUDATAP]
+ 
+ 	// Redefined for backporting.
+@@ -2054,6 +2230,7 @@ Lno_gcr_mask_el0_reset:
+ #endif  /* ERET_NEEDS_ISB */
+ #endif  /* defined(ERET_IS_NOT_CONTEXT_SYNCHRONIZING) && !__ARM_KERNEL_PROTECT__ */
+ 	strb	wzr, [x1, CPU_SYNC_ON_CSWITCH]
++Lskip_sync_on_cswitch:
+ 
+ 
+ #if ERET_NEEDS_ISB
 diff --git a/osfmk/arm64/loose_ends.c b/osfmk/arm64/loose_ends.c
 --- a/osfmk/arm64/loose_ends.c
 +++ b/osfmk/arm64/loose_ends.c
@@ -2791,11 +2807,22 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
  
  #if KASAN_TBI
  #include <san/kasan.h>
-@@ -804,6 +806,28 @@ sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused
+@@ -723,6 +725,10 @@ sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused
+ static inline void
+ task_vtimer_check(thread_t thread)
+ {
++	if (__improbable(thread == THREAD_NULL)) {
++		return;
++	}
++
+ 	task_t task = get_threadtask_early(thread);
+ 
+ 	if (__improbable(task != NULL && task->vtimers)) {
+@@ -804,6 +810,33 @@ sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused
  #endif
  	bool is_user = PSR64_IS_USER(get_saved_state_cpsr(state));
  
-+	{
++	if (thread != THREAD_NULL) {
 +		extern void gic_v3_vtimer_poll(void);
 +		gic_v3_vtimer_poll();
 +	}
@@ -2817,9 +2844,20 @@ diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 +		}
 +	}
 +
++	/* Fast path for ARMv8.1 LSE / ARMv8.3 RCPC / FP16 before enabling interrupts or taking locks. */
++	if (is_user && class == ESR_EC_UNCATEGORIZED && darwin_a64emu_fast(context)) {
++		return;
++	}
++
  #if CONFIG_SPTM
  	// Lockdown should only be initiated for kernel exceptions
  	assert(!(is_user && did_initiate_panic_lockdown));
+@@ -860,4 +888,4 @@ sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused
+ #ifdef CONFIG_XNUPOST
+-	if (thread->machine.expected_fault_handler != NULL) {
++	if (thread != THREAD_NULL && thread->machine.expected_fault_handler != NULL) {
+ 		bool matching_fault_pc = false;
+ 		saved_expected_fault_handler = thread->machine.expected_fault_handler;
 @@ -1010,6 +1034,10 @@ sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused
  			break;
  		}
