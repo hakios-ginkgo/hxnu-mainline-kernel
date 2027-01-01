@@ -106,6 +106,32 @@ show_boot_logo(const uint8_t *logo, uint32_t size)
 	flush_dcache(SCREEN.base, SCREEN.base + (uint64_t)SCREEN.stride * SCREEN.height);
 	return y0 + h + h / 3;
 }
+static uint64_t
+plat_core_mpidr(const struct platform *plat, int core)
+{
+	if (core < 0 || core >= plat->cores) {
+		return ~0ULL;
+	}
+	if (plat->cpu_mpidr_count > 0 && core < plat->cpu_mpidr_count) {
+		return plat->cpu_mpidrs[core];
+	}
+	return (uint64_t)core << plat->core_shift;
+}
+
+static int
+plat_core_index(const struct platform *plat, uint64_t mpidr)
+{
+	if (plat->cpu_mpidr_count > 0) {
+		for (int i = 0; i < plat->cores && i < plat->cpu_mpidr_count; i++) {
+			if (plat->cpu_mpidrs[i] == mpidr) {
+				return i;
+			}
+		}
+		return -1;
+	}
+	return (int)(mpidr >> plat->core_shift);
+}
+
 static int
 run_kernel(int have_checkpoint, uint64_t checkpoint)
 {
@@ -249,7 +275,10 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 	hc_requested = 0;
 	for (const char *c = pi.cmdline; *c; c++) {
 		if (starts_with(c, "bootcpu=") && (c == pi.cmdline || c[-1] == ' ') && c[8] >= '0' && c[8] <= '7') {
-			kernel_mpidr = (uint64_t)(c[8] - '0') << PLAT->core_shift;
+			uint64_t req = plat_core_mpidr(PLAT, c[8] - '0');
+			if (req != ~0ULL) {
+				kernel_mpidr = req;
+			}
 		}
 		more_cores |= (starts_with(c, "cpus=") || starts_with(c, "cpumask=")) && (c == pi.cmdline || c[-1] == ' ');
 		battery_requested |= starts_with(c, "battery=1") && (c == pi.cmdline || c[-1] == ' ') &&
@@ -272,9 +301,9 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 	if (PLAT == &platform_uefi) {
 		if (!cmd_has_arg(pi.cmdline, "bootcpu=") && PLAT->cores > 1) {
 			for (int cand = (int)PLAT->cores - 1; cand >= 1; cand--) {
-				uint64_t cand_mpidr = (uint64_t)cand << PLAT->core_shift;
+				uint64_t cand_mpidr = plat_core_mpidr(PLAT, cand);
 
-				if (cand_mpidr != this_mpidr &&
+				if (cand_mpidr != ~0ULL && cand_mpidr != this_mpidr &&
 				    psci_call(PSCI_AFFINITY_INFO, cand_mpidr, 0, 0) == 1) {
 					kernel_mpidr = cand_mpidr;
 					break;
@@ -833,20 +862,23 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 	 * this loader stays on while it watches is not the kernel's, nor any the firmware runs.
 	 */
 	uint64_t cpu_mpidr[8] = { kernel_mpidr };
-	int cpu_count = 1, boot_core = (int)(kernel_mpidr >> plat->core_shift);
+	int boot_core = plat_core_index(plat, kernel_mpidr);
+	int cpu_idx[8] = { boot_core >= 0 ? boot_core : 0 };
+	int cpu_count = 1;
 
-	if (more_cores) {
+	if (more_cores && boot_core >= 0) {
 		for (int distance = 1; distance < plat->cores; distance++) {
 			for (int side = 0; side < 2; side++) {
 				int core = side == 0 ? boot_core + distance : boot_core - distance;
-				uint64_t mpidr = (uint64_t)core << plat->core_shift;
+				uint64_t mpidr = plat_core_mpidr(plat, core);
 				int64_t state;
 
-				if (core < 0 || core >= plat->cores || mpidr == this_mpidr) {
+				if (mpidr == ~0ULL || mpidr == this_mpidr) {
 					continue;
 				}
 				state = psci_call(PSCI_AFFINITY_INFO, mpidr, 0, 0);
 				if (state == 1 || state == PSCI_NOT_SUPPORTED) {
+					cpu_idx[cpu_count] = core;
 					cpu_mpidr[cpu_count++] = mpidr;
 				} else if (state >= 0) {
 					print("core %x is not off (the firmware says %d): not the kernel's to take\n", mpidr, (uint64_t)state);
@@ -877,7 +909,7 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 		dt_prop_u64(&w, "peripheral-frequency", 24000000ULL);
 		/* the kernel's Edge scheduler places threads by the cluster type: E for the slower cores, P for the rest
 		 * (XNU's ml_parse_cpu_topology reads it as a number, 'E' or 'P') */
-		if (plat->small_cores & (1u << ((cpu_mpidr[i] >> plat->core_shift) & 31))) {
+		if (plat->small_cores & (1u << (cpu_idx[i] & 31))) {
 			dt_prop_u32(&w, "small-core", 1);
 			dt_prop_u32(&w, "cluster-type", 'E');
 		} else {

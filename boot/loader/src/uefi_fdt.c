@@ -52,6 +52,8 @@ struct uefi_fdt_info {
 	int psci_hvc;
 	int cores;
 	int core_shift;
+	int cpu_mpidr_count;
+	uint64_t cpu_mpidr[8];
 	uint32_t small_cores;
 	uint32_t cpu_freq_domain_seen;
 	uint8_t cpu_freq_domain[32];
@@ -1264,29 +1266,36 @@ fdt_commit_node(struct uefi_fdt_info *info, int depth, struct fdt_node_state *st
 		}
 		if ((st->kind & FDT_NODE_CPU) && st->reg_count >= 1) {
 			uint64_t mpidr = st->reg_base[0];
-			int shift = ((mpidr & 0xffULL) == 0 && (mpidr & 0xff00ULL) != 0) ? 8 : 0;
-			int core = (int)(mpidr >> shift);
+			int idx = -1;
 
-			if (shift > info->core_shift) {
-				info->core_shift = shift;
+			for (int i = 0; i < info->cpu_mpidr_count; i++) {
+				if (info->cpu_mpidr[i] == mpidr) {
+					idx = i;
+					break;
+				}
 			}
-			if (core >= 0 && core < 32) {
-				if (core + 1 > info->cores) {
-					info->cores = core + 1;
+			if (idx < 0 && info->cpu_mpidr_count < 8) {
+				idx = info->cpu_mpidr_count++;
+				info->cpu_mpidr[idx] = mpidr;
+			}
+			if (idx >= 0) {
+				if (idx + 1 > info->cores) {
+					info->cores = idx + 1;
 				}
 				if (st->small_cpu) {
-					info->small_cores |= (1u << core);
-				}
-				if (st->cpu_capacity != 0) {
-					/* tracked for lowest-capacity heuristic via small_cpu */
+					info->small_cores |= (1u << idx);
 				}
 				if (st->has_freq_domain) {
-					info->cpu_freq_domain[core] = (uint8_t)st->freq_domain_idx;
-					info->cpu_has_freq_domain[core] = 1u;
+					info->cpu_freq_domain[idx] = (uint8_t)st->freq_domain_idx;
+					info->cpu_has_freq_domain[idx] = 1u;
 					info->cpu_freq_domain_seen = 1u;
 				}
 			} else if (info->cores < 32) {
 				info->cores++;
+			}
+			int shift = ((mpidr & 0xffULL) == 0 && (mpidr & 0xff00ULL) != 0) ? 8 : 0;
+			if (shift > info->core_shift) {
+				info->core_shift = shift;
 			}
 		}
 		if ((st->kind & FDT_NODE_GICV3) && st->reg_count >= 2 && info->gic_dist == 0) {
@@ -2853,6 +2862,10 @@ uefi_fill_platform(struct platform *p, const struct uefi_fdt_info *info, uint64_
 	p->uefi_charger = has_charger ? 1 : 0;
 	p->cores = info->cores > 0 ? info->cores : 1;
 	p->core_shift = info->core_shift;
+	p->cpu_mpidr_count = info->cpu_mpidr_count;
+	for (int i = 0; i < info->cpu_mpidr_count && i < 8; i++) {
+		p->cpu_mpidrs[i] = info->cpu_mpidr[i];
+	}
 	p->small_cores = info->small_cores;
 	p->fb_base = fb_base;
 

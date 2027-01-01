@@ -93,7 +93,7 @@ SOC_SCHEMA = {
     'platform': {'io_base': (U64, False), 'io_size': (U64, False), 'gic_dist': (U64, True), 'gic_redist': (U64, True),
                  'gic_redist_size': (U64, False), 'gic_redist_stride': (U64, False), 'uart': (U64, False),
                  'ufs': (U64, False), 'ufs_irq': (int, False),
-                 'cores': (int, True), 'core_shift': (int, True), 'small_cores': (int, False),
+                 'cores': (int, True), 'core_shift': (int, True), 'cpu_mpidrs': ([int], False), 'small_cores': (int, False),
                  'psci': (('smc', 'hvc'), True), 'timeout_scale': (int, False)},
     'clocks': {'gcc': (int, True), 'gcc_disp_ahb_cbcr': (int, False), 'dispcc': (int, False),
                'dispcc_mdss_gdscr': (int, False), 'dispcc_mdss_ahb_cbcr': (int, False),
@@ -938,6 +938,9 @@ def load(problems=None):
         if isinstance(cores, int) and not 1 <= cores <= 8:
             # (the loader keeps a table of eight cores' MPIDRs, boot/loader/src/run.c, and DARWIN_TREE's boards have eight)
             problems.add(rel, f'soc.dtsi [platform]: cores is {cores}: one to eight')
+        mpidrs = soc.get('platform', {}).get('cpu_mpidrs')
+        if mpidrs is not None and isinstance(cores, int) and len(mpidrs) != cores:
+            problems.add(rel, f'soc.dtsi [platform]: cpu_mpidrs has {len(mpidrs)} entries, cores is {cores}')
         groups = soc.get('cpufreq', {}).get('domain_cores', [])
         if groups and (not 1 <= len(groups) <= 4 or any(not 1 <= n <= 255 for n in groups)):
             problems.add(rel, 'soc.dtsi [cpufreq]: domain_cores is one to four groups of at least one core')
@@ -1352,6 +1355,11 @@ def platforms_text(socs, boards):
                    f'.log_other_cpu = {int(loader.get("log_other_cpu", False))}',
                    f'.uefi_charger = {int(loader.get("uefi_charger", False))}',
                    f'.cores = {platform["cores"]}', f'.core_shift = {platform["core_shift"]}',
+                   *(
+                       [f'.cpu_mpidr_count = {len(platform["cpu_mpidrs"])}',
+                        '.cpu_mpidrs = { ' + ', '.join(hex(m) for m in platform['cpu_mpidrs']) + ' }']
+                       if 'cpu_mpidrs' in platform else []
+                   ),
                    f'.timeout_scale = {platform.get("timeout_scale", 0)}',
                    f'.small_cores = {platform.get("small_cores", 0):#x}',
                    f'.fb_base = {loader.get("fb_base", 0):#010x}']
