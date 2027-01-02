@@ -571,7 +571,7 @@ apply_dark(void)
 /* dimmed (the idle timer's first step, or Darwin's dimmed display mode): at most this */
 #define BL_DIMMED_MAX   150
 
-#define TICK_MS         50
+#define TICK_MS         33
 
 static void
 bl_thread(__unused void *argument, __unused wait_result_t result)
