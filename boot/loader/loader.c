@@ -126,6 +126,16 @@ efi_main(efi_handle image, efi_system_table *st)
 		}
 	}
 
+	/* One-shot mode: expose fastboot over USB while the kernel runs when the firmware has a device controller. */
+	if (have_payload && !pi.usb_mode && USB == NULL && !cmd_has_arg(pi.cmdline, "usb=0") && PLAT != &platform_qemu_virt) {
+		if (cmd_has_arg(pi.cmdline, "memmap=1")) {
+			print_memory_map();
+		}
+		if (choose_window(&pi) && usb_start()) {
+			usb_pump_ms(1200);
+			flush_log();
+		}
+	}
 	/* One-shot mode: run the kernel that came with the image, then reset. */
 	if (have_payload) {
 		run_kernel(0, 0);

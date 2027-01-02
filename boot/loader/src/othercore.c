@@ -361,6 +361,7 @@ static int wdt_armed;
  */
 #define HOST_SILENCE_SECONDS    180
 static uint64_t host_last_cmd;
+static int usb_resident;
 
 /*
  * While a kernel runs on another core and this one watches it: where it shows its signs of life,

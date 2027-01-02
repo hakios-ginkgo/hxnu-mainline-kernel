@@ -63,6 +63,9 @@ usb_start(void)
 	static usb_device_descriptor_set set;
 	void *event;
 
+	if (USB != NULL) {
+		return 1;
+	}
 	if (EFI_ERROR(BS->locate_protocol(&usb_guid, NULL, (void **)&USB))) {
 		/* Stock Qualcomm UEFI uses its private protocol and event to enable device mode. */
 		if (!EFI_ERROR(BS->create_event_ex(0x200 /* EVT_NOTIFY_SIGNAL */, 8 /* TPL_CALLBACK */, usb_dummy_notify, NULL,
@@ -95,6 +98,46 @@ usb_start(void)
 	}
 	print("usb: started\n");
 	return 1;
+}
+
+static void
+usb_pump_ms(uint64_t wait_ms)
+{
+	uint64_t freq = READ_SYSREG(CNTFRQ_EL0), start = READ_SYSREG(CNTVCT_EL0), conn_at = 0;
+	uint64_t max_ticks = (wait_ms * freq) / 1000;
+	uint64_t settle_ticks = (350 * freq) / 1000;
+	uint64_t wait_conn = (400 * freq) / 1000;
+
+	if (USB == NULL) {
+		return;
+	}
+	for (;;) {
+		uint32_t msg = UsbDeviceEventNoEvent;
+		uint64_t size = 0;
+		usb_device_event_data data;
+		uint64_t now = READ_SYSREG(CNTVCT_EL0);
+
+		if (now - start >= max_ticks) {
+			break;
+		}
+		if (!usb_connected && now - start >= wait_conn) {
+			break;
+		}
+		if (usb_connected && conn_at != 0 && now - conn_at >= settle_ticks) {
+			break;
+		}
+		USB->handle_event(&msg, &size, &data);
+		if (msg == UsbDeviceEventDeviceStateChange) {
+			usb_connected = (data.device_state == UsbDeviceStateConnected);
+			if (usb_connected && conn_at == 0) {
+				conn_at = READ_SYSREG(CNTVCT_EL0);
+			}
+			continue;
+		}
+		if (msg == UsbDeviceEventNoEvent) {
+			BS->stall(500);
+		}
+	}
 }
 
 /*

@@ -175,3 +175,45 @@ flush_log(void)
 {
 	write_logs(NULL, 0);
 }
+
+static void
+save_out_to_logdump(const char *data, uint64_t size)
+{
+	efi_block_io *bio = find_log_partition();
+	const uint64_t skip = 4ULL << 20;
+
+	if (bio == NULL || data == NULL || size <= 24 || !hc_list_is_uefis()) {
+		return;
+	}
+	uint64_t bs = bio->media->block_size;
+	if (bs == 0 || bio->media->last_block >= ~0ULL / bs) {
+		return;
+	}
+	uint64_t part_bytes = (bio->media->last_block + 1) * bs;
+	if (part_bytes <= skip + bs) {
+		return;
+	}
+	uint64_t room = ((part_bytes - skip) / bs) * bs;
+	uint64_t total = size > room ? room : size;
+	uint64_t off = 0;
+	efi_status ws = 0, fs = 0;
+
+	while (off < total) {
+		uint64_t raw = total - off;
+		if (raw > sizeof(block_buffer)) {
+			raw = sizeof(block_buffer);
+		}
+		uint64_t blk = ((raw + bs - 1) / bs) * bs;
+		memset(block_buffer, 0, blk);
+		memcpy(block_buffer, data + off, raw);
+		ws = bio->write_blocks(bio, bio->media->media_id, (skip + off) / bs, blk, block_buffer);
+		if (EFI_ERROR(ws)) {
+			break;
+		}
+		off += raw;
+	}
+	if (!EFI_ERROR(ws)) {
+		fs = bio->flush_blocks(bio);
+	}
+	print("out: %d bytes written to logdump+4MB (%x), flushed (%x)\n", off, ws, fs);
+}

@@ -39,7 +39,7 @@ wdt_pet(void)
 {
 	uint64_t freq = READ_SYSREG(CNTFRQ_EL0);
 
-	if (wdt_armed && READ_SYSREG(CNTVCT_EL0) - host_last_cmd < HOST_SILENCE_SECONDS * freq) {
+	if (wdt_armed && (!usb_resident || READ_SYSREG(CNTVCT_EL0) - host_last_cmd < HOST_SILENCE_SECONDS * freq)) {
 		smc_call(VIRT_WDT_PET, 0, 0, NULL, NULL);
 	}
 }

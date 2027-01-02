@@ -166,6 +166,9 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 		print("unexpected kernel layout\n");
 		return 0;
 	}
+	if (cmd_has_arg(pi.cmdline, "memmap=1")) {
+		print_memory_map();
+	}
 	if (!choose_window(&pi)) {
 		return 0;
 	}
@@ -1150,5 +1153,8 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 #undef KERNEL_WORDS
 #undef IN_RAM
 	write_logs(klog, klog_len);
+	if (sound_data != NULL && sound_len > 24 && memcmp(sound_data, "RWOUT001", 8) == 0) {
+		save_out_to_logdump(sound_data, sound_len);
+	}
 	return 1;
 }
