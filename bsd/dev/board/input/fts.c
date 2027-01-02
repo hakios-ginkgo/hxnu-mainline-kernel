@@ -722,21 +722,42 @@ fts8719_decode(const uint8_t *data, uint32_t max_x, uint32_t max_y, struct fts_f
     return true;
 }
 
+/* The edge the controller announces a report with, kept by PIN_INT until cleared (bsd/dev/board/soc/tlmm.h). */
+static void
+fts_latch_on(void)
+{
+    uint32_t cfg = rd(GPIO_INTR_CFG(PIN_INT)) & ~(INTR_ENABLE | INTR_POLARITY | INTR_DETECTION_MASK);
+
+    wr(GPIO_INTR_CFG(PIN_INT), cfg | INTR_RAW_STATUS_EN | INTR_DETECTION(2) | INTR_POLARITY);
+    wr(GPIO_INTR_STATUS(PIN_INT), 0);
+}
+
+static bool
+fts_pending(void)
+{
+    bool latched = (rd(GPIO_INTR_STATUS(PIN_INT)) & 1) != 0;
+
+    if (latched) {
+        wr(GPIO_INTR_STATUS(PIN_INT), 0);
+    }
+    return latched || !gpio_get(PIN_INT);
+}
+
 /* One look at the controller; false: it is given up. */
 static bool
 fts_poll(unsigned tick)
 {
     uint8_t report[FTS_REPORT_BYTES];
     struct fts_frame frame;
-    /* Falling-edge IRQ can be a brief pulse: FT3658U reads periodically even if GPIO is high,
-     * whereas FT8719 only prepares a 0x3F report when IRQ is asserted low. */
-    bool pending = !gpio_get(PIN_INT), active = false;
+    /* Falling-edge IRQ can be a brief pulse: latch it in TLMM hardware (GPIO_INTR_STATUS) so pulses between polls
+     * (especially TOUCH_UP on quick taps) are never missed. */
+    bool pending = fts_pending(), active = false;
     for (unsigned id = 0; id < FTS_CONTACTS; id++) { active |= contact[id].down; }
     if (fts_is_ft8719) {
         if (!pending) {
             return true;
         }
-    } else if (!pending && !active && tick % 10 != 0) {
+    } else if (!pending && !active && tick % 20 != 0) {
         return true;
     }
     seen.polls++;
@@ -781,10 +802,11 @@ fts_poll(unsigned tick)
             if (trouble.resets++ >= 3) { return false; }
             fts_reset();
             if (!fts_probe()) { return false; }
+            fts_latch_on();
             trouble.failures = 0;
         }
     }
-    if (tick % (60 * 125) == 0) {
+    if (tick % (60 * 250) == 0) {
         printf("fts: polls %u, reports %u, invalid %u, failed SPI reads %u, positions %u, IRQ %s\n",
             seen.polls, seen.reports, seen.bad, seen.transfers_failed, seen.positions,
             gpio_get(PIN_INT) ? "high" : "low");
@@ -813,8 +835,9 @@ fts_thread(__unused void *parameter, __unused wait_result_t result)
         thread_terminate(current_thread());
         return;
     }
+    fts_latch_on();
     touch_done();
-    printf("fts: touchscreen ready, %ux%u, ten contacts; polling at 125 Hz\n", panel_x, panel_y);
+    printf("fts: touchscreen ready, %ux%u, ten contacts; polling at 250 Hz (edge latched)\n", panel_x, panel_y);
     trouble.last_good_us = now_us();
     for (unsigned tick = 1; touch_begin(); tick++) {
         if (!fts_poll(tick)) {
@@ -825,7 +848,7 @@ fts_thread(__unused void *parameter, __unused wait_result_t result)
             break;
         }
         touch_done();
-        touch_sleep_ms(8);
+        touch_sleep_ms(4);
     }
     /* (or the run's end has the controller: darwin_fts_quiesce() powers it off) */
     thread_terminate(current_thread());
