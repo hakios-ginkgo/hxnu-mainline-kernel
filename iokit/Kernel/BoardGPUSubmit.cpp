@@ -7,6 +7,57 @@
 
 #include "BoardGPU.h"
 
+extern "C" volatile uint32_t darwin_gpu_smmu_seq;
+extern "C" volatile uint32_t darwin_gpu_smmu_done;
+extern "C" volatile uint32_t darwin_gpu_smmu_fence;
+extern "C" volatile uint64_t darwin_gpu_smmu_addr;
+
+/* Record recent command buffer submissions so an SMMU fault can dump the offending IB. */
+#define GPU_FAULT_HIST 32
+static struct {
+	uint32_t fence;
+	DarwinGPUUserClient * client;
+	uint64_t address;
+	uint32_t words;
+} gFaultHist[GPU_FAULT_HIST];
+static uint32_t gFaultHistIdx;
+static uint32_t gFaultSeqSeen;
+static uint32_t gFaultDumpHi;
+static uint32_t gFaultDumpLo;
+
+static void
+gpuDumpSmmuFault(void)
+{
+	uint32_t seq = darwin_gpu_smmu_seq;
+
+	if (seq == gFaultSeqSeen) {
+		return;
+	}
+	gFaultSeqSeen = seq;
+	uint64_t addr = darwin_gpu_smmu_addr;
+	bool low = addr < 0x200000ull;
+
+	if (low ? gFaultDumpLo != 0 : gFaultDumpHi != 0) {
+		return;
+	}
+	if (low) {
+		gFaultDumpLo++;
+	} else {
+		gFaultDumpHi++;
+	}
+	uint32_t fDone = darwin_gpu_smmu_done, fMax = darwin_gpu_smmu_fence;
+
+	for (uint32_t i = 0; i < GPU_FAULT_HIST; i++) {
+		if (gFaultHist[i].fence != 0 && gFaultHist[i].client != NULL &&
+		    (int32_t)(gFaultHist[i].fence - fDone) >= 0 && (int32_t)(gFaultHist[i].fence - fMax) <= 0) {
+			/* Verify the client is still live in gGPUClients before dereferencing. */
+			if (gpuClientLive(gFaultHist[i].client)) {
+				gFaultHist[i].client->says(gFaultHist[i].address, "SMMU fault candidate IB", gFaultHist[i].words);
+			}
+		}
+	}
+}
+
 /* ---- submissions, and pixels shown for a test ---- */
 
 IOReturn
@@ -17,7 +68,7 @@ DarwinGPUUserClient::submit(struct msm_gem_submit * request)
 	uint64_t addresses[GPU_SUBMIT_CMDS];
 	uint32_t words[GPU_SUBMIT_CMDS], count = 0;
 	uint64_t began, nanos, again;
-	bool cleaned;
+	bool cleaned, stillReading = false;
 	IOReturn ret = kIOReturnBadArgument;
 
 	if (request->nr_cmds == 0 || request->nr_cmds > GPU_SUBMIT_CMDS || request->nr_bos == 0 || request->nr_bos > GPU_SUBMIT_BOS) {
@@ -47,6 +98,8 @@ DarwinGPUUserClient::submit(struct msm_gem_submit * request)
 	 */
 	uint64_t shownUntil;
 
+	stillReading = false;
+
 	clock_interval_to_deadline(GPU_SHOWN_WAIT_MS, NSEC_PER_MSEC, &shownUntil);
 	for (uint32_t waited = 0; waited == 0 || mach_absolute_time() < shownUntil; waited++) {
 		const void * surface = NULL;
@@ -60,6 +113,7 @@ DarwinGPUUserClient::submit(struct msm_gem_submit * request)
 			    ((flags & MSM_SUBMIT_BO_WRITE) != 0 || (flags & (MSM_SUBMIT_BO_READ | MSM_SUBMIT_BO_WRITE)) == 0);
 			surface = reading ? b->surface : NULL;
 		}
+		stillReading = reading;
 		if (!reading) {
 			break;
 		}
@@ -72,6 +126,9 @@ DarwinGPUUserClient::submit(struct msm_gem_submit * request)
 		}
 		darwin_display_poll_settle();
 		IOLockLock(gGPULock);
+	}
+	if (stillReading) {
+		gGPUStat.shownTimeouts++;
 	}
 	if (gGPUFairMs != 0 && fYields && fLastFence != 0 && !darwin_gpu_done(fLastFence)) {
 		uint64_t waited = mach_absolute_time();
@@ -197,6 +254,14 @@ DarwinGPUUserClient::submit(struct msm_gem_submit * request)
 		}
 	}
 	gpuOwnerNote(request->fence, fPid);
+	if (request->fence != 0 && count != 0) {
+		uint32_t slot = gFaultHistIdx++ % GPU_FAULT_HIST;
+		gFaultHist[slot].fence = request->fence;
+		gFaultHist[slot].client = this;
+		gFaultHist[slot].address = addresses[0];
+		gFaultHist[slot].words = words[0];
+	}
+	gpuDumpSmmuFault();
 	/* (after the submission given again, too: clientClose() and gpu_fair_ms wait for this one) */
 	fLastFence = request->fence != 0 ? request->fence : fLastFence;
 	if (gpu_log && request->fence != 0) {
@@ -299,13 +364,13 @@ DarwinGPUUserClient::submit(struct msm_gem_submit * request)
 		    "in %llu us a submission; the GPU worked %llu us on each of %u (%u under 0.1 ms, %u under 0.25, %u under 0.5, "
 		    "%u under 1, %u under 2, %u under 4, %u longer; %llu ms in all); %u waits of %llu us, %u over before they "
 		    "began; %u IOSurfaces taken as buffers in %llu us each; %u buffers, %llu MB; %u submissions waited for the display's "
-		    "copy of a surface they draw into\n",
+		    "copy of a surface they draw into (%u timed out)\n",
 		    gGPUStat.submissions, nanos / NSEC_PER_MSEC, gGPUStat.commands, gGPUStat.buffers,
 		    (gGPUStat.flushed >> 10) / gGPUStat.submissions, flushing / NSEC_PER_USEC / gGPUStat.submissions,
 		    timed ? worked / timed : 0, timed, by[0], by[1], by[2], by[3], by[4], by[5], by[6], worked / 1000,
 		    gGPUStat.waits, gGPUStat.waits ? waiting / NSEC_PER_USEC / gGPUStat.waits : 0, gGPUStat.over,
 		    gGPUStat.surfaces, gGPUStat.surfaces ? taking / NSEC_PER_USEC / gGPUStat.surfaces : 0, fBufferCount,
-		    fBufferBytes >> 20, gGPUStat.shownWaits);
+		    fBufferBytes >> 20, gGPUStat.shownWaits, gGPUStat.shownTimeouts);
 		if (gGPUFairMs != 0) {
 			uint64_t waited;
 

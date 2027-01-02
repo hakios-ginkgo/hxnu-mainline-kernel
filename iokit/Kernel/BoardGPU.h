@@ -189,7 +189,7 @@ public:
 #define GPU_IB_WORDS_MOST       0xfffffu        /* CP_INDIRECT_BUFFER's size field: 20 bits */
 
 #define GPU_SUBMIT_BOS          8192
-#define GPU_SHOWN_WAIT_MS       30              /* a submission waits for the display's copy of its surface this long at most */
+#define GPU_SHOWN_WAIT_MS       25              /* a submission waits for the display's copy of its surface this long at most */
 #define GPU_SUBMIT_BO_TRACK     0x8000u         /* a submission's buffer flag (Turnip's darwin transport): named for the surface's
                                                  * "drawn" mark only, not to be pushed out of the cache here (the plugin does) */
 
@@ -217,6 +217,7 @@ struct gpu_stat {
 	uint32_t made, given_again;             /* buffers of their own made for programs, and of those kept ones given again */
 	uint64_t making;                        /* ... and the time it took to make the others */
 	uint32_t shownWaits;                    /* submissions that waited for the display's copy of a surface they draw into */
+	uint32_t shownTimeouts;                 /* ... and gave up after GPU_SHOWN_WAIT_MS */
 };
 extern struct gpu_stat gGPUStat;
 
@@ -226,5 +227,6 @@ bool gpuRefusalSaid(void);
 void gpuOwnerNote(uint32_t fence, int pid);
 void gpuStopped(const char * why);
 bool gpuWait(uint32_t fence, uint64_t milliseconds);
+bool gpuClientLive(DarwinGPUUserClient * client);
 
 #endif /* _IOKIT_BOARDGPU_H */

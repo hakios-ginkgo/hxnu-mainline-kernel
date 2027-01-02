@@ -1039,6 +1039,17 @@ gpuSayWhose(void)
 }
 
 bool
+gpuClientLive(DarwinGPUUserClient * client)
+{
+	for (unsigned i = 0; i < GPU_CLIENTS; i++) {
+		if (gGPUClients[i] == client) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool
 DarwinGPUUserClient::initWithTask(task_t owningTask, void * securityID, UInt32 type, OSDictionary * properties)
 {
 	if (!IOUserClient::initWithTask(owningTask, securityID, type, properties)) {

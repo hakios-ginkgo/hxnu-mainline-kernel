@@ -252,6 +252,11 @@ ring_time(uint32_t fence, uint32_t end)
 }
 
 /* Add up the times of the submissions the core has finished since this was last done. */
+volatile uint32_t darwin_gpu_smmu_seq;
+volatile uint32_t darwin_gpu_smmu_done;
+volatile uint32_t darwin_gpu_smmu_fence;
+volatile uint64_t darwin_gpu_smmu_addr;
+
 static void
 gpu_times(void)
 {
@@ -260,6 +265,26 @@ gpu_times(void)
 
 	adreno_to_memory(adreno_core_scratch.memory, 4096);
 	done = *(volatile uint32_t *)(adreno_core_scratch.memory + GPU_FENCE_AT);
+	{
+		static uint32_t smmu_fault_seen;
+		uint32_t ctx = adreno_smmu_context(&adreno_core_space);
+		uint32_t fsr = rd(adreno_smmu.base + ctx + SMMU_CB_FSR);
+
+		if ((fsr & ~0x400u) != 0 && smmu_fault_seen < 16) {
+			uint64_t far = (uint64_t)rd(adreno_smmu.base + ctx + SMMU_CB_FAR + 4) << 32 |
+			    rd(adreno_smmu.base + ctx + SMMU_CB_FAR);
+			uint32_t syn = rd(adreno_smmu.base + ctx + SMMU_CB_FSYNR0);
+
+			smmu_fault_seen++;
+			darwin_gpu_smmu_done = done;
+			darwin_gpu_smmu_fence = gpu_fence;
+			darwin_gpu_smmu_addr = far;
+			darwin_gpu_smmu_seq++;
+			printf("adreno: SMMU fault #%u by fence <= %u (done %u): status %#x, addr %#llx, syn %#x\n",
+			    smmu_fault_seen, gpu_fence, done, fsr, far, syn);
+			wr(adreno_smmu.base + ctx + SMMU_CB_FSR, SMMU_FSR_ALL);
+		}
+	}
 	if (done - gpu_timed > GPU_TIMES) {
 		gpu_timed = done - GPU_TIMES;           /* (the older ones have been written over) */
 	}
@@ -442,7 +467,10 @@ darwin_gpu_ib(uint64_t ib[2], uint32_t *words)
 		ib[0] = ib[1] = 0;
 		return;
 	}
-	ib[0] = rd(adreno_core.base + CP_IB1_REM_SIZE) != 0 ? (uint64_t)rd(adreno_core.base + CP_IB1_BASE + 4) << 32 | rd(adreno_core.base + CP_IB1_BASE) : 0;
+	uint32_t rem = rd(adreno_core.base + CP_IB1_REM_SIZE);
+
+	*words = rem;
+	ib[0] = rem != 0 ? (uint64_t)rd(adreno_core.base + CP_IB1_BASE + 4) << 32 | rd(adreno_core.base + CP_IB1_BASE) : 0;
 	ib[1] = rd(adreno_core.base + CP_IB2_REM_SIZE) != 0 ? (uint64_t)rd(adreno_core.base + CP_IB2_BASE + 4) << 32 | rd(adreno_core.base + CP_IB2_BASE) : 0;
 }
 
