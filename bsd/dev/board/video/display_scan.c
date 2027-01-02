@@ -108,7 +108,8 @@ probe_pipes(void)
 	struct block mdp_top = { "mdp_top", block + 0x1000, 0x1000 };
 	static const uint32_t clk_ctrl[4] = { 0x2ac, 0x2ac, 0x2b4, 0x2c4 }, clk_bit[4] = { 0, 8, 8, 8 };
 	static const uint32_t clk_status[4] = { 0x2b0, 0x2b0, 0x2b8, 0x2c8 }, status_bit[4] = { 0, 12, 12, 12 };
-	struct block ctl0 = { "ctl0", block + 0x16000, 0x1000 }, lm0 = { "lm0", block + 0x45000, 0x1000 };
+	const uint32_t ctl0_pa = darwin_board()->display.ctl0 != 0 ? darwin_board()->display.ctl0 : block + 0x16000;
+	struct block ctl0 = { "ctl0", ctl0_pa, 0x1000 }, lm0 = { "lm0", block + 0x45000, 0x1000 };
 	static const struct { const char *name; uint32_t at; } pipe_regs[] = {
 		{ "src_size", 0x00 }, { "src_img_size", 0x04 }, { "src_xy", 0x08 }, { "out_size", 0x0c }, { "out_xy", 0x10 },
 		{ "src0_addr", 0x14 }, { "src1_addr", 0x18 }, { "src_ystride0", 0x24 }, { "src_ystride1", 0x28 },
@@ -123,7 +124,9 @@ probe_pipes(void)
 		{ "dsc_active", 0xe8 }, { "wb_active", 0xec }, { "intf_flush", 0x110 }, { "dsc_flush", 0x114 }, { "periph_flush", 0x128 },
 	};
 	announce("who reads the framebuffer: the source pipes, ctl0 and mixer 0 (0xae05000..0xae45000: NOT READ BEFORE)");
-	for (int i = 0; i < 4; i++) {
+	/* SM6125 (DPU 5.4) has vig0, dma0, dma1 and no dma2 */
+	const int pipe_count = (get(&mdp_top, "hw_version", 0x00) >> 16) == 0x5004 ? 3 : 4;
+	for (int i = 0; i < pipe_count; i++) {
 		const uint32_t was = get(&mdp_top, "clk_ctrl", clk_ctrl[i]);
 
 		get(&mdp_top, "clk_status", clk_status[i]);
@@ -182,6 +185,7 @@ display_probe(void)
 
 	bringup.step = bringup.new_from = 0;
 	bringup.fine = 1;
+	PE_parse_boot_argn("display_pause", &bringup.pause_ms, sizeof(bringup.pause_ms));
 	disp_intf = (struct block){ "intf1", display->intf_page, 0x1000 };
 	announce("the display: has its clock controller its bus clock (gcc 0x127004; GCC answers always)");
 	if (get(&gcc, "disp_ahb_cbcr", GCC_DISP_AHB_CBCR) & CC_CBCR_OFF) {

@@ -953,20 +953,21 @@ IOMobileFramebuffer::flipStart(void)
 		return;
 	}
 	frame = ((size_t) fPanelHeight * fRowBytes + 0xfffff) & ~(size_t) 0xfffff;
-	count = (unsigned) (board->display.flip_region / frame);
-	count = count > FLIP_BUFFERS ? FLIP_BUFFERS : count;
-	if (count < 2) {
-		IOLog("MiniIOMobileFramebuffer: flipping: the reservation of %#x bytes holds %u frames of %zu: off\n", board->display.flip_region,
-		    count, frame);
+	if (board->display.flip_region < frame) {
+		IOLog("MiniIOMobileFramebuffer: flipping: the reservation of %#x bytes holds 0 frames of %zu: off\n", board->display.flip_region,
+		    frame);
 		return;
 	}
+	count = FLIP_BUFFERS;
 	fPipeRegs = (volatile uint32_t *) mapPhysical(board->display.scanout_pipe, 0x1000, kIOMapInhibitCache);
 	fCtlRegs = (volatile uint32_t *) mapPhysical(board->display.ctl0, 0x1000, kIOMapInhibitCache);
 	fPipePhys = board->display.scanout_pipe;
 	fCtlPhys = board->display.ctl0;
 	fIntfPhys = board->display.intf;
-	/* (the interface's number in CTL_INTF_FLUSH: DPU 7's interfaces 0x1000 apart from 0x34000 in the display block) */
-	fIntfIndex = (board->display.intf & 0xfffff) >= 0x34000 ? ((board->display.intf & 0xfffff) - 0x34000) >> 12 : 1;
+	const uint32_t intfOff = board->display.intf & 0xfffff;
+	/* DPU 5.x/6.x interfaces sit 0x800 apart from 0x6b000; DPU 7.x+ interfaces 0x1000 apart from 0x34000 */
+	fIntfIndex = intfOff >= 0x6b000 ? (intfOff - 0x6b000) >> 11 :
+	    intfOff >= 0x34000 ? (intfOff - 0x34000) >> 12 : 1;
 	if (fPipeRegs == NULL || fCtlRegs == NULL) {
 		IOLog("MiniIOMobileFramebuffer: flipping: the pipe's or the control path's registers not mapped: off\n");
 		return;
@@ -1221,6 +1222,25 @@ void
 IOMobileFramebuffer::pipeScaled(MiniIOSurface * s)
 {
 	const uint32_t w = s->info.width, h = s->info.height, stride = s->info.bytesPerRow;
+
+	/* Native-size surfaces scan out 1:1 without engaging the QSEED scaler */
+	if (w == fPanelWidth && h == fPanelHeight) {
+		if (fPipeScaled && (w != fScaledW || h != fScaledH)) {
+			pipeUnscaled();
+		}
+		if (stride != fPipeSaved[2] && (!fPipeScaled || stride != fScaledStride)) {
+			pipeWrite(SSPP_SRC_YSTRIDE0, stride, "source stride");
+			fPipeScaled = true;
+			fScaledW = w;
+			fScaledH = h;
+			fScaledStride = stride;
+			if (fStatScanned == 0) {
+				IOLog("MiniIOMobileFramebuffer: scanout: the window server's %ux%u surfaces (stride %u) shown 1:1 on the panel\n",
+				    w, h, stride);
+			}
+		}
+		return;
+	}
 	const uint32_t stepX = (uint32_t) (((uint64_t) 1 << 21) * w / fPanelWidth), stepY = (uint32_t) (((uint64_t) 1 << 21) * h / fPanelHeight);
 	/* enable, Y/RGB filter bilinear (3 << 16), blend (bit 31), not a DX format (bit 14), alpha on (bit 10) filtered bilinear (1 << 29) */
 	const uint32_t op = 1u | 3u << 16 | 1u << 31 | 1u << 14 | 1u << 10 | 1u << 29;
@@ -1469,14 +1489,18 @@ static inline void
 flushAddress(volatile uint32_t * pipe, volatile uint32_t * ctl, uint32_t pipePhys, uint32_t ctlPhys, uint64_t address, uint32_t bits,
     uint32_t intf)
 {
+#ifdef __aarch64__
 	__builtin_arm_dsb(0xf); /* (the frame in memory before the pipe is told to fetch it) */
+#endif
 	darwin_mmio_watch("the scanout pipe's SRC0_ADDR", pipePhys + SSPP_SRC0_ADDR);
 	pipe[SSPP_SRC0_ADDR / 4] = (uint32_t) address;
 	darwin_mmio_watch("ctl0 CTL_INTF_FLUSH", ctlPhys + CTL_INTF_FLUSH);
 	ctl[CTL_INTF_FLUSH / 4] = 1u << intf;
 	darwin_mmio_watch("ctl0 CTL_FLUSH", ctlPhys + CTL_FLUSH);
 	ctl[CTL_FLUSH / 4] = bits | CTL_FLUSH_INTF;
+#ifdef __aarch64__
 	__builtin_arm_dsb(0xf);
+#endif
 	darwin_mmio_watch(NULL, 0);
 }
 

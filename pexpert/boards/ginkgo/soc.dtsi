@@ -9,11 +9,20 @@
 
 	clocks {
 		gcc = <0x01400000>;
+		gcc-disp-ahb-cbcr = <0x1700c>;
 		dispcc = <0x05f00000>;
+		dispcc-mdss-gdscr = <0x3000>;
+		dispcc-mdss-ahb-cbcr = <0x2044>;
+		dispcc-mdss-pclk0-cbcr = <0x2004>;
+		dispcc-mdss-mdp-cbcr = <0x2008>;
 	};
 
 	display {
 		dsi0 = <0x05e94000>;
+		intf1 = <0x05e6b800>;
+		scanout-pipe = <0x05e05000>;
+		scanout-flush-bit = <0>;
+		ctl0 = <0x05e02000>;
 	};
 
 	pins {

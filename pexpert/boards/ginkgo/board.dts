@@ -9,10 +9,15 @@
 
 	// Nothing yet: a feature is listed once its driver has been seen to work on this board
 	// (doc/porting/porting.md goes through them in the order to try).
-	features = "cpufreq-epss", "buttons-pmic", "touch-spi", "gpu-a610";
+	features = "cpufreq-epss", "buttons-pmic", "touch-spi", "gpu-a610", "display-scan";
 
 	backlight {
-		type = "soft";
+		type = "dcs";
+		panel-mode = "video";
+		min = <1>;
+		max = <255>;
+		restore = <184>;
+		bytes = <1>;
 	};
 
 	buttons {
@@ -48,6 +53,11 @@
 
 	loader {
 		fb-base = <0x5c000000>;
+	};
+
+	screen {
+		statusbar-leading-shift = <0>;
+		flip-region = <0x01000000>;
 	};
 
 	gpu {

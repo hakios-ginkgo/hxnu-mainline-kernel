@@ -208,7 +208,7 @@ surfaceMemoryClear(thread_call_param_t unused0 __unused, thread_call_param_t unu
  * makes its surfaces, there was no such piece any more -- the kernel's memory below 4 GB is
  * a window of some 190 MB, taken in pages by then.
  */
-#define SCANOUT_SLOTS   4
+#define SCANOUT_SLOTS   8
 static uint32_t gScanoutWidth, gScanoutHeight;
 static uint32_t gScanoutRow;            /* (gsi) the display's memory's rows, which its frames keep to; 0: any */
 static IOLock * gScanoutLock;
@@ -518,8 +518,9 @@ MiniIOSurface::free(void)
 unsigned
 MiniIOSurfaceSetScanout(uint32_t width, uint32_t height)
 {
-	/* a frame's rows as the window server lays them out (64-byte aligned, as a rule; 256 here) and room to spare */
-	const vm_size_t bytes = PAGE_SIZE + round_page(((width * 4 + 255) & ~255u) * (vm_size_t) height + 65536);
+	/* a frame's rows as the window server lays them out (256-byte aligned, plus 64 rows and 256 KB to spare for
+	 * CoreAnimation's allocation padding and SurfaceBuffer tail) */
+	const vm_size_t bytes = PAGE_SIZE + round_page(((width * 4 + 255) & ~255u) * (vm_size_t) (height + 64) + 262144);
 	unsigned made = 0;
 
 	if (gScanoutLock != NULL || width == 0 || height == 0) {
